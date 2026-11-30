@@ -1,0 +1,162 @@
+Subject: [PATCH] Support legacy cgroups and vendor call stacks
+
+diff --git a/libprocessgroup/processgroup.cpp b/libprocessgroup/processgroup.cpp
+index cea22b7a6c3a18aac6ce935056ae99aa346d2366..2e8e0674062bfe2b959dd0eb391f528418e96a83 100644
+--- a/libprocessgroup/processgroup.cpp
++++ b/libprocessgroup/processgroup.cpp
+@@ -22,11 +22,13 @@
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <inttypes.h>
++#include <linux/magic.h>
+ #include <poll.h>
+ #include <signal.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <sys/stat.h>
++#include <sys/statfs.h>
+ #include <sys/types.h>
+ #include <unistd.h>
+ 
+@@ -521,7 +523,17 @@ enum class populated_status
+     error
+ };
+ 
+-static populated_status cgroupIsPopulated(int events_fd) {
++static populated_status cgroupIsPopulated(int events_fd, bool legacy) {
++    if (legacy) {
++        char pid;
++        const auto len = TEMP_FAILURE_RETRY(pread(events_fd, &pid, 1, 0));
++        if (len < 0) {
++            PLOG(ERROR) << "Could not read cgroup.procs";
++            return populated_status::error;
++        }
++        return len == 0 ? populated_status::not_populated : populated_status::populated;
++    }
++
+     const std::string POPULATED_KEY("populated ");
+     const std::string::size_type MAX_EVENTS_FILE_SIZE = 32;
+ 
+@@ -587,6 +599,15 @@ static int KillProcessGroup(
+ 
+     const std::string eventsfile = cgroup_v2_path + '/' + PROCESSGROUP_CGROUP_EVENTS_FILE;
+     android::base::unique_fd events_fd(open(eventsfile.c_str(), O_RDONLY));
++    bool legacy = false;
++    if (!events_fd.ok() && errno == ENOENT) {
++        struct statfs fs;
++        if (statfs(cgroup_v2_path.c_str(), &fs) == 0 && fs.f_type == CGROUP_SUPER_MAGIC) {
++            legacy = true;
++            events_fd.reset(open((cgroup_v2_path + '/' + PROCESSGROUP_CGROUP_PROCS_FILE).c_str(),
++                                 O_RDONLY));
++        }
++    }
+     if (events_fd.get() == -1) {
+         PLOG(WARNING) << "Error opening " << eventsfile << " for KillProcessGroup";
+         return -1;
+@@ -609,24 +630,23 @@ static int KillProcessGroup(
+     int ret;
+     do {
+         populated_status populated;
+-        while ((populated = cgroupIsPopulated(events_fd.get())) == populated_status::populated &&
++        while ((populated = cgroupIsPopulated(events_fd.get(), legacy)) ==
++                       populated_status::populated &&
+                std::chrono::steady_clock::now() < until) {
+ 
+             sendSignalToProcessGroup(uid, initialPid, signal);
+             if (once) {
+-                populated = cgroupIsPopulated(events_fd.get());
++                populated = cgroupIsPopulated(events_fd.get(), legacy);
+                 break;
+             }
+ 
+             const std::chrono::steady_clock::time_point poll_start =
+                     std::chrono::steady_clock::now();
+ 
+-            if (poll_start < until)
+-                ret = TEMP_FAILURE_RETRY(poll(&fds, 1, toMillisec(until - poll_start).count()));
+-
+-            if (ret == -1) {
+-                // Fallback to 5ms sleeps if poll fails
+-                PLOG(ERROR) << "Poll on " << eventsfile << "failed";
++            if (legacy ||
++                (poll_start < until &&
++                 TEMP_FAILURE_RETRY(poll(&fds, 1, toMillisec(until - poll_start).count())) < 0)) {
++                if (!legacy) PLOG(ERROR) << "Poll on " << eventsfile << " failed";
+                 const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+                 if (now < until)
+                     std::this_thread::sleep_for(std::min(5ms, toMillisec(until - now)));
+diff --git a/libprocessgroup/setup/cgroup_map_write.cpp b/libprocessgroup/setup/cgroup_map_write.cpp
+index 899b4e9524727256ff213e795c49e63bbeae005f..e1b4e2961147da904c937498ab15c91db2289060 100644
+--- a/libprocessgroup/setup/cgroup_map_write.cpp
++++ b/libprocessgroup/setup/cgroup_map_write.cpp
+@@ -75,7 +75,8 @@ static bool ChangeDirModeAndOwner(const std::string& path, mode_t mode, const st
+ 
+     struct dirent* dir_entry;
+     while ((dir_entry = readdir(dir.get()))) {
+-        if (!strcmp("..", dir_entry->d_name)) {
++        // Keep a legacy hierarchy's root-only release agent under kernel defaults.
++        if (!strcmp("..", dir_entry->d_name) || !strcmp("release_agent", dir_entry->d_name)) {
+             continue;
+         }
+ 
+@@ -149,13 +150,17 @@ static bool MountV2CgroupController(const CgroupDescriptor& descriptor) {
+     // 8a931f801340 ("mm: memcontrol: recursive memory.low protection"; v5.7). Try first to
+     // mount with that option enabled. If mounting fails because the kernel is too old,
+     // retry without that mount option.
+-    if (mount("none", controller->path(), "cgroup2", MS_NODEV | MS_NOEXEC | MS_NOSUID,
+-              "memory_recursiveprot") < 0) {
++    constexpr unsigned long mount_flags = MS_NODEV | MS_NOEXEC | MS_NOSUID;
++    if (mount("none", controller->path(), "cgroup2", mount_flags, "memory_recursiveprot") < 0) {
+         LOG(INFO) << "Mounting memcg with memory_recursiveprot failed. Retrying without.";
+-        if (mount("none", controller->path(), "cgroup2", MS_NODEV | MS_NOEXEC | MS_NOSUID,
+-                  nullptr) < 0) {
+-            PLOG(ERROR) << "Failed to mount cgroup v2";
+-            return IsOptionalController(controller);
++        if (mount("none", controller->path(), "cgroup2", mount_flags, nullptr) < 0) {
++            // A controller-free v1 hierarchy can still track and reap each process group.
++            if (errno != ENODEV || mount("none", controller->path(), "cgroup", mount_flags,
++                                         "none,name=android") < 0) {
++                PLOG(ERROR) << "Failed to mount the process group hierarchy";
++                return IsOptionalController(controller);
++            }
++            LOG(INFO) << "Using a named cgroup v1 hierarchy for process groups";
+         }
+     }
+ 
+@@ -191,7 +196,8 @@ static bool MountV1CgroupController(const CgroupDescriptor& descriptor) {
+ 
+     std::string options = controller->name();
+ 
+-    if (!strcmp(controller->name(), "cpuset")) {
++    const bool is_cpuset = !strcmp(controller->name(), "cpuset");
++    if (is_cpuset) {
+         // Android depends on the noprefix option for cpuset so that cgroupfs files are not prefixed
+         // with the controller name. For example /dev/cpuset/cpus instead of
+         //                                       /dev/cpuset/cpuset.cpus.
+@@ -200,8 +206,12 @@ static bool MountV1CgroupController(const CgroupDescriptor& descriptor) {
+         options += ",noprefix,cpuset_v2_mode";
+     }
+ 
+-    if (mount("none", controller->path(), "cgroup", MS_NODEV | MS_NOEXEC | MS_NOSUID,
+-              options.c_str())) {
++    constexpr unsigned long mount_flags = MS_NODEV | MS_NOEXEC | MS_NOSUID;
++    if (mount("none", controller->path(), "cgroup", mount_flags, options.c_str())) {
++        if (is_cpuset && (errno == EINVAL || errno == ENOENT) &&
++            mount("none", controller->path(), "cgroup", mount_flags, "cpuset,noprefix") == 0) {
++            return true;
++        }
+         if (IsOptionalController(controller)) {
+             PLOG(INFO) << "Failed to mount optional controller " << controller->name();
+             return true;
+diff --git a/libutils/Android.bp b/libutils/Android.bp
+index 1862d47e55d9fc7bb9f33ea3bd3342db9f3b17a8..6e363a909191d66c75321e4ff9806d90736edcf7 100644
+--- a/libutils/Android.bp
++++ b/libutils/Android.bp
+@@ -221,6 +221,7 @@ cc_library {
+ 
+ cc_library {
+     name: "libutilscallstack",
++    vendor_available: true,
+     defaults: ["libutils_defaults"],
+     // TODO(b/153609531): remove when no longer needed.
+     native_bridge_supported: true,

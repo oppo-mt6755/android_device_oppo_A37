@@ -1,5 +1,7 @@
+Subject: [PATCH] Show NFC settings without card emulation
+
 diff --git a/src/com/android/settings/connecteddevice/NfcAndPaymentFragmentController.java b/src/com/android/settings/connecteddevice/NfcAndPaymentFragmentController.java
-index 02bd993..6df5304 100644
+index 02bd9937da6c2e58e8f26e4e5b09e4bae8395c11..6df5304b3c64041bc4fcc215c0ede83629775cb3 100644
 --- a/src/com/android/settings/connecteddevice/NfcAndPaymentFragmentController.java
 +++ b/src/com/android/settings/connecteddevice/NfcAndPaymentFragmentController.java
 @@ -78,9 +78,7 @@ public class NfcAndPaymentFragmentController extends BasePreferenceController
@@ -14,7 +16,7 @@ index 02bd993..6df5304 100644
          }
          return AVAILABLE;
 diff --git a/src/com/android/settings/connecteddevice/NfcAndPaymentScreen.kt b/src/com/android/settings/connecteddevice/NfcAndPaymentScreen.kt
-index 16ed18d..e086a14 100644
+index 16ed18d7e90f6f644b6d00ef04bf8768741544dd..e086a145797fc147e1fd3f2a5fb85dd025a0190d 100644
 --- a/src/com/android/settings/connecteddevice/NfcAndPaymentScreen.kt
 +++ b/src/com/android/settings/connecteddevice/NfcAndPaymentScreen.kt
 @@ -84,8 +84,7 @@ open class NfcAndPaymentScreen :

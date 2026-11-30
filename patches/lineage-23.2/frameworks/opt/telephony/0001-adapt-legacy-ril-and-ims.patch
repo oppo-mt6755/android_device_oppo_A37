@@ -1,0 +1,109 @@
+Subject: [PATCH] Adapt data retry and IMS lifecycle for legacy RIL
+
+diff --git a/src/java/com/android/internal/telephony/data/PhoneSwitcher.java b/src/java/com/android/internal/telephony/data/PhoneSwitcher.java
+index f81b594add437c0c133548434e8b843ea4a52ba9..9ded898c658195b1f1be73f994588dd63e561a4f 100644
+--- a/src/java/com/android/internal/telephony/data/PhoneSwitcher.java
++++ b/src/java/com/android/internal/telephony/data/PhoneSwitcher.java
+@@ -1835,7 +1835,9 @@ public class PhoneSwitcher extends Handler {
+                     hold the retry until sim gets ready */
+                     logl("onDdsSwitchResponse: Wait for SIM to get READY");
+                     return;
+-                } else if (error == CommandException.Error.RADIO_NOT_AVAILABLE) {
++                } else if (error == CommandException.Error.RADIO_NOT_AVAILABLE
++                        && mHalCommandToUse == HAL_COMMAND_PREFERRED_DATA) {
++                    // If ALLOW_DATA also fails, use the normal delayed retry below.
+                     logl("onDdsSwitchResponse: Falling back to HAL_COMMAND_ALLOW_DATA");
+                     mHalCommandToUse = HAL_COMMAND_ALLOW_DATA;
+                     sendRilCommands(phoneId);
+diff --git a/src/java/com/android/internal/telephony/ims/ImsConfigCompatAdapter.java b/src/java/com/android/internal/telephony/ims/ImsConfigCompatAdapter.java
+index 90d415ec5c6beb144ed63e3a198896a4a4305be6..73fa7546636cffe57d8546a007338b5213788a78 100644
+--- a/src/java/com/android/internal/telephony/ims/ImsConfigCompatAdapter.java
++++ b/src/java/com/android/internal/telephony/ims/ImsConfigCompatAdapter.java
+@@ -34,6 +34,7 @@ public class ImsConfigCompatAdapter extends ImsConfigImplBase {
+     public static final int FAILED =  1;
+ 
+     public ImsConfigCompatAdapter(IImsConfig config) {
++        super(Runnable::run);
+         mOldConfigInterface = config;
+     }
+ 
+diff --git a/src/java/com/android/internal/telephony/ims/ImsRegistrationCompatAdapter.java b/src/java/com/android/internal/telephony/ims/ImsRegistrationCompatAdapter.java
+index a41ed7ff4691a7054dce91147f01d42bb19fbe96..a0920d90dd6243c85aeb7bd0ce7c87b5dc93471e 100644
+--- a/src/java/com/android/internal/telephony/ims/ImsRegistrationCompatAdapter.java
++++ b/src/java/com/android/internal/telephony/ims/ImsRegistrationCompatAdapter.java
+@@ -32,6 +32,10 @@ import java.util.Map;
+ 
+ public class ImsRegistrationCompatAdapter extends ImsRegistrationImplBase {
+ 
++    public ImsRegistrationCompatAdapter() {
++        super(Runnable::run);
++    }
++
+     // Maps "RAT" based radio technologies to ImsRegistrationImplBase definitions.
+     private static final Map<Integer, Integer> RADIO_TECH_MAPPER = new ArrayMap<>(2);
+     static {
+diff --git a/src/java/com/android/internal/telephony/ims/MmTelFeatureCompatAdapter.java b/src/java/com/android/internal/telephony/ims/MmTelFeatureCompatAdapter.java
+index d9dfd795493d5ff68dbeacf7aca2877b79b6e2a0..682836083301f5d616ae4f1f0c0c174b42bdeb88 100644
+--- a/src/java/com/android/internal/telephony/ims/MmTelFeatureCompatAdapter.java
++++ b/src/java/com/android/internal/telephony/ims/MmTelFeatureCompatAdapter.java
+@@ -56,7 +56,8 @@ public class MmTelFeatureCompatAdapter extends MmTelFeature {
+ 
+     private final MmTelInterfaceAdapter mCompatFeature;
+     private ImsRegistrationCompatAdapter mRegCompatAdapter;
+-    private int mSessionId = -1;
++    private volatile int mSessionId = -1;
++    private boolean mReceiverRegistered;
+ 
+     private static final Map<Integer, Integer> REG_TECH_TO_NET_TYPE = new HashMap<>(2);
+ 
+@@ -287,6 +288,7 @@ public class MmTelFeatureCompatAdapter extends MmTelFeature {
+ 
+     public MmTelFeatureCompatAdapter(Context context, int slotId,
+             MmTelInterfaceAdapter compatFeature) {
++        super(Runnable::run);
+         initialize(context, slotId);
+         mCompatFeature = compatFeature;
+     }
+@@ -432,10 +434,17 @@ public class MmTelFeatureCompatAdapter extends MmTelFeature {
+ 
+ 
+     @Override
+-    public void onFeatureRemoved() {
+-        mContext.unregisterReceiver(mReceiver);
++    public synchronized void onFeatureRemoved() {
++        if (mReceiverRegistered) {
++            mContext.unregisterReceiver(mReceiver);
++            mReceiverRegistered = false;
++        }
++        int sessionId = mSessionId;
++        mSessionId = -1;
+         try {
+-            mCompatFeature.endSession(mSessionId);
++            if (sessionId >= 0) {
++                mCompatFeature.endSession(sessionId);
++            }
+             mCompatFeature.removeRegistrationListener(mListener);
+             if (mRegCompatAdapter != null) {
+                 mCompatFeature.removeRegistrationListener(
+@@ -447,13 +456,19 @@ public class MmTelFeatureCompatAdapter extends MmTelFeature {
+     }
+ 
+     @Override
+-    public void onFeatureReady() {
++    public synchronized void onFeatureReady() {
+         Log.i(TAG, "onFeatureReady called!");
+         // This gets called when MmTelFeature.setListener is called. We need to use this time to
+         // call openSession on the old MMTelFeature implementation.
+         IntentFilter intentFilter = new IntentFilter(ImsManager.ACTION_IMS_INCOMING_CALL);
+-        mContext.registerReceiver(mReceiver, intentFilter);
++        if (!mReceiverRegistered) {
++            mContext.registerReceiver(mReceiver, intentFilter, Context.RECEIVER_NOT_EXPORTED);
++            mReceiverRegistered = true;
++        }
+         try {
++            if (mSessionId >= 0) {
++                return;
++            }
+             mSessionId = mCompatFeature.startSession(createIncomingCallPendingIntent(),
+                     new ImsRegistrationListenerBase());
+             mCompatFeature.addRegistrationListener(mListener);

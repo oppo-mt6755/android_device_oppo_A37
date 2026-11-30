@@ -1,0 +1,78 @@
+Subject: [PATCH] Export selected legacy kernel UAPI headers
+
+diff --git a/build/soong/Android.bp b/build/soong/Android.bp
+index 295a6af846fb3056651b38dab186c4ac052d6a6f..41821b5afe5149c5c78f1bc9d4d1ca2e55e7531a 100644
+--- a/build/soong/Android.bp
++++ b/build/soong/Android.bp
+@@ -32,7 +32,7 @@ lineage_generator {
+          "else " +
+          "    $(PATH_OVERRIDE_SOONG) $(KERNEL_MAKE_CMD) $(KERNEL_MAKE_FLAGS) -C $(TARGET_KERNEL_SOURCE) O=$(KERNEL_BUILD_OUT_PREFIX)$(genDir) ARCH=$(KERNEL_ARCH) $(KERNEL_CROSS_COMPILE) headers_install; " +
+          "fi; " +
+-         "vendor/lineage/tools/clean_headers.sh $(KERNEL_BUILD_OUT_PREFIX)$(genDir)",
++         "vendor/lineage/tools/clean_headers.sh $(KERNEL_BUILD_OUT_PREFIX)$(genDir) $(TARGET_KERNEL_UAPI_HEADER_DIRS)",
+ 
+     // Directories that can be imported by a cc_* module generated_headers property
+     export_include_dirs: [
+diff --git a/build/soong/generator/generator.go b/build/soong/generator/generator.go
+index c98998a50f03da800a31245fefd03ed4d26624bf..c097a995d33a6185e8a368188a702377d51b62a2 100644
+--- a/build/soong/generator/generator.go
++++ b/build/soong/generator/generator.go
+@@ -258,10 +258,9 @@ func (g *Module) GenerateAndroidBuildActions(ctx android.ModuleContext) {
+ 	dummyDep := android.PathForModuleGen(ctx, ".dummy_dep")
+ 
+ 	genDir := android.PathForModuleGen(ctx)
+-	manifestPath := android.PathForModuleOut(ctx, "generator.sbox.textproto")
+-
+-	// Use a RuleBuilder to create a rule that runs the command inside an sbox sandbox.
+-	rule := android.NewRuleBuilder(pctx, ctx).Sbox(genDir, manifestPath).SandboxTools()
++	// Kernel header generators produce a directory tree that sbox cannot export as an output.
++	rule := android.NewRuleBuilder(pctx, ctx)
++	rule.Command().Text("mkdir -p").Text(genDir.String())
+ 
+ 	rule.Command().
+ 		Text(rawCommand).
+diff --git a/config/BoardConfigSoong.mk b/config/BoardConfigSoong.mk
+index 9b0598dbbac9c54349a553428d107eabe30a79aa..577210a89b844f8c3b2898ff12ef87547a76d49c 100644
+--- a/config/BoardConfigSoong.mk
++++ b/config/BoardConfigSoong.mk
+@@ -12,6 +12,7 @@ EXPORT_TO_SOONG := \
+     TARGET_KERNEL_CONFIG \
+     TARGET_KERNEL_SOURCE \
+     TARGET_KERNEL_PLATFORM_TARGET \
++    TARGET_KERNEL_UAPI_HEADER_DIRS \
+     TARGET_MAX_PAGE_SIZE_SUPPORTED \
+     TARGET_PREBUILT_KERNEL_HEADERS
+ 
+diff --git a/tools/clean_headers.sh b/tools/clean_headers.sh
+index 44053a312060993860d96a5d2f0ac407130472bd..16031d31914342a099961a14f90ebbbb1c5a279b 100755
+--- a/tools/clean_headers.sh
++++ b/tools/clean_headers.sh
+@@ -1,8 +1,25 @@
+ #!/bin/bash
+ set -eu
+ 
++headers="$1/usr/include"
++shift
++
++if (($#)); then
++    for directory in "$@"; do
++        test -d "$headers/$directory"
++    done
++    for entry in "$headers"/*; do
++        case " $* " in
++            *" ${entry##*/} "*) ;;
++            *) rm -rf -- "$entry" ;;
++        esac
++    done
++fi
++
+ export ANDROID_BUILD_TOP="$PWD"
+ 
+-./bionic/libc/kernel/tools/clean_header.py -u \
+-    "$1/usr/include/asm/signal.h" \
+-    "$1/usr/include/asm-generic/signal.h"
++for header in "$headers/asm/signal.h" "$headers/asm-generic/signal.h"; do
++    if [[ -f "$header" ]]; then
++        ./bionic/libc/kernel/tools/clean_header.py -u "$header"
++    fi
++done

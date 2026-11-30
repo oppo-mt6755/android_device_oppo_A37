@@ -1,0 +1,44 @@
+Subject: [PATCH] Label properties for legacy audio and BPF support
+
+diff --git a/private/netd.te b/private/netd.te
+index 38e3730680f63435c107fb59eae34c2d41ed9a86..6f651faaa61cd1c36ba15dfc36265518d10e2e0c 100644
+--- a/private/netd.te
++++ b/private/netd.te
+@@ -27,6 +27,7 @@ set_prop(netd, netd_stable_secret_prop)
+ get_prop(netd, adbd_config_prop)
+ get_prop(netd, hwservicemanager_prop)
+ get_prop(netd, device_config_netd_native_prop)
++get_prop(netd, netd_bpf_backport_prop)
+ 
+ # Allow netd to write to statsd.
+ unix_socket_send(netd, statsdw, statsd)
+diff --git a/private/property.te b/private/property.te
+index a9e13a3469bdcd085948cce9fca11eb16494fc2d..566912dae1810d62c7fe93bc13c7ffebb411404a 100644
+--- a/private/property.te
++++ b/private/property.te
+@@ -44,6 +44,7 @@ system_internal_prop(lower_kptr_restrict_prop)
+ system_internal_prop(mmd_status_prop)
+ system_internal_prop(net_464xlat_fromvendor_prop)
+ system_internal_prop(net_connectivity_prop)
++system_internal_prop(netd_bpf_backport_prop)
+ system_internal_prop(netd_stable_secret_prop)
+ system_internal_prop(next_boot_prop)
+ system_internal_prop(odsign_prop)
+diff --git a/private/property_contexts b/private/property_contexts
+index b325c2ff025bfc65de36cfa1366c581046736fc1..3f28557d40fa6b80246bf09be604e02a3b2dc61e 100644
+--- a/private/property_contexts
++++ b/private/property_contexts
+@@ -449,6 +449,7 @@ ro.lib_gui.frame_event_history_size u:object_r:bq_config_prop:s0
+ af.fast_track_multiplier         u:object_r:audio_config_prop:s0 exact int
+ ro.af.client_heap_size_kbyte     u:object_r:audio_config_prop:s0 exact int
+ ro.audio.flinger_standbytime_ms  u:object_r:audio_config_prop:s0 exact int
++ro.audio.legacy_record_routing   u:object_r:audio_config_prop:s0 exact bool
+ 
+ audio.camerasound.force         u:object_r:audio_config_prop:s0 exact bool
+ audio.deep_buffer.media         u:object_r:audio_config_prop:s0 exact bool
+@@ -1904,3 +1905,5 @@ ro.arm64.memtag.bootctl_supported u:object_r:arm64_memtag_bootctl_prop:s0 exact
+ 
+ # Wallet properties
+ ro.gms.wallet.se_capability u:object_r:wallet_prop:s0 exact int
++
++ro.netd.bpf_backport u:object_r:netd_bpf_backport_prop:s0 exact bool

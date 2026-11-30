@@ -1,0 +1,36 @@
+Subject: [PATCH] Handle optional GPU accounting map absence
+
+diff --git a/sysmeminfo.cpp b/sysmeminfo.cpp
+index 767335f36dd3fed68b3e09f4430be004caf01b71..f6beb4094a3c691aef503350e0edbab0f9e642b9 100644
+--- a/sysmeminfo.cpp
++++ b/sysmeminfo.cpp
+@@ -384,10 +384,10 @@ bool ReadPerProcessGpuMem([[maybe_unused]] std::unordered_map<uint32_t, uint64_t
+ #if defined(__ANDROID__) && !defined(__ANDROID_APEX__) && !defined(__ANDROID_VNDK__)
+     static constexpr const char kBpfGpuMemTotalMap[] = "/sys/fs/bpf/map_gpuMem_gpu_mem_total_map";
+ 
+-    // Use the read-only wrapper BpfMapRO to properly retrieve the read-only map.
+-    auto map = bpf::BpfMapRO<uint64_t, uint64_t>(kBpfGpuMemTotalMap);
+-    if (!map.isValid()) {
+-        LOG(ERROR) << "Can't open file: " << kBpfGpuMemTotalMap;
++    // GPU memory accounting is optional on kernels without the tracepoint.
++    bpf::BpfMapRO<uint64_t, uint64_t> map;
++    if (auto result = map.init(kBpfGpuMemTotalMap); !result.ok()) {
++        LOG(ERROR) << result.error();
+         return false;
+     }
+ 
+@@ -438,10 +438,10 @@ bool ReadProcessGpuUsageKb([[maybe_unused]] uint32_t pid, [[maybe_unused]] uint3
+     // BPF Key [32-bits GPU ID | 32-bits PID]
+     uint64_t kBpfKeyGpuUsage = ((uint64_t)gpu_id << 32) | pid;
+ 
+-    // Use the read-only wrapper BpfMapRO to properly retrieve the read-only map.
+-    auto map = bpf::BpfMapRO<uint64_t, uint64_t>(kBpfGpuMemTotalMap);
+-    if (!map.isValid()) {
+-        LOG(ERROR) << "Can't open file: " << kBpfGpuMemTotalMap;
++    // GPU memory accounting is optional on kernels without the tracepoint.
++    bpf::BpfMapRO<uint64_t, uint64_t> map;
++    if (auto result = map.init(kBpfGpuMemTotalMap); !result.ok()) {
++        LOG(ERROR) << result.error();
+         return false;
+     }
+ 

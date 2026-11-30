@@ -1,0 +1,16 @@
+Subject: [PATCH] Preserve directory symlinks in filtered image staging
+
+diff --git a/tools/releasetools/build_image.py b/tools/releasetools/build_image.py
+index 736d3554689526d7c5b67d3179186be1ad33ca94..68d57ac8c00843456e18325c4333d9eff53a5ccd 100755
+--- a/tools/releasetools/build_image.py
++++ b/tools/releasetools/build_image.py
+@@ -960,7 +960,8 @@ def CopyInputDirectory(src, dst, filter_file):
+         sys.exit(f"{line}: escapes staging directory by starting with ../ or /")
+       full_src = os.path.join(src, line)
+       full_dst = os.path.join(dst, line)
+-      if os.path.isdir(full_src):
++      # Keep links to directories in the image instead of creating empty directories.
++      if not os.path.islink(full_src) and os.path.isdir(full_src):
+         os.makedirs(full_dst, exist_ok=True)
+       else:
+         os.makedirs(os.path.dirname(full_dst), exist_ok=True)

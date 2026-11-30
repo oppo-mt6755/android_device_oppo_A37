@@ -1,0 +1,82 @@
+Subject: [PATCH] Adapt legacy MTK microphone routing and AVC levels
+
+diff --git a/media/libstagefright/ACodec.cpp b/media/libstagefright/ACodec.cpp
+index 282212343f3e06e4e1c979296bc6c8828cf2a344..5f81ba45ad022952fd909ca119151bf41f9ecb9a 100644
+--- a/media/libstagefright/ACodec.cpp
++++ b/media/libstagefright/ACodec.cpp
+@@ -4661,6 +4661,24 @@ status_t ACodec::setupAVCEncoderParameters(const sp<AMessage> &msg) {
+         h264type.eLevel = static_cast<OMX_VIDEO_AVCLEVELTYPE>(level);
+     } else {
+         h264type.eProfile = OMX_VIDEO_AVCProfileBaseline;
++        // Older MediaTek AVC encoders default to Level 3.1 even for streams
++        // that need a higher level. Keep explicitly requested levels intact.
++        if (mComponentName == "OMX.MTK.VIDEO.ENCODER.AVC") {
++            int32_t width, height;
++            if (msg->findInt32("width", &width) && msg->findInt32("height", &height)
++                    && width > 0 && height > 0 && frameRate > 0 && bitrate > 0) {
++                const int level = getAVCLevelFor(
++                        width, height, static_cast<int>(ceilf(frameRate)), bitrate);
++                if (level > static_cast<int>(h264type.eLevel)) {
++                    err = verifySupportForProfileAndLevel(
++                            kPortIndexOutput, h264type.eProfile, level);
++                    if (err != OK) {
++                        return err;
++                    }
++                    h264type.eLevel = static_cast<OMX_VIDEO_AVCLEVELTYPE>(level);
++                }
++            }
++        }
+ #if 0   /* DON'T YET DEFAULT TO HIGHEST PROFILE */
+         // Use largest supported profile for AVC recording if profile is not specified.
+         for (OMX_VIDEO_AVCPROFILETYPE profile : {
+diff --git a/services/audioflinger/Threads.cpp b/services/audioflinger/Threads.cpp
+index 2cd715ccda04a97abd1d795125bd0ae0ab63c061..f8ee474d62416deee90ea771b0051a5026119529 100644
+--- a/services/audioflinger/Threads.cpp
++++ b/services/audioflinger/Threads.cpp
+@@ -9970,6 +9970,11 @@ size_t RecordThread::removeEffectChain_l(const sp<IAfEffectChain>& chain)
+     return mEffectChains.size();
+ }
+ 
++static bool usePrimaryRecordLegacyRouting(const AudioHwDevice& device) {
++    return strcmp(device.moduleName(), AUDIO_HARDWARE_MODULE_ID_PRIMARY) == 0 &&
++           property_get_bool("ro.audio.legacy_record_routing", false);
++}
++
+ status_t RecordThread::createAudioPatch_l(const struct audio_patch* patch,
+                                                           audio_patch_handle_t *handle)
+ {
+@@ -9993,7 +9998,8 @@ status_t RecordThread::createAudioPatch_l(const struct audio_patch* patch,
+         }
+     }
+ 
+-    if (mInput->audioHwDev->supportsAudioPatches()) {
++    const bool useLegacyRouting = usePrimaryRecordLegacyRouting(*mInput->audioHwDev);
++    if (mInput->audioHwDev->supportsAudioPatches() && !useLegacyRouting) {
+         const sp<DeviceHalInterface>& hwDevice = mInput->audioHwDev->hwDevice();
+         status = hwDevice->createAudioPatch(patch->num_sources,
+                                             patch->sources,
+@@ -10001,7 +10007,13 @@ status_t RecordThread::createAudioPatch_l(const struct audio_patch* patch,
+                                             patch->sinks,
+                                             handle);
+     } else {
+-        status = mInput->stream->legacyCreateAudioPatch(patch->sources[0],
++        auto source = patch->sources[0];
++        if (useLegacyRouting && (source.ext.device.type == AUDIO_DEVICE_IN_BUILTIN_MIC ||
++                source.ext.device.type == AUDIO_DEVICE_IN_BACK_MIC)) {
++            // Built-in microphone addresses are policy labels on this HAL.
++            source.ext.device.address[0] = '\0';
++        }
++        status = mInput->stream->legacyCreateAudioPatch(source,
+                                                         patch->sinks[0].ext.mix.usecase.source,
+                                                         patch->sources[0].ext.device.type);
+         *handle = AUDIO_PATCH_HANDLE_NONE;
+@@ -10034,7 +10046,8 @@ status_t RecordThread::releaseAudioPatch_l(const audio_patch_handle_t handle)
+     mPatch = audio_patch{};
+     mInDeviceTypeAddr.reset();
+ 
+-    if (mInput->audioHwDev->supportsAudioPatches()) {
++    if (mInput->audioHwDev->supportsAudioPatches() &&
++            !usePrimaryRecordLegacyRouting(*mInput->audioHwDev)) {
+         const sp<DeviceHalInterface>& hwDevice = mInput->audioHwDev->hwDevice();
+         status = hwDevice->releaseAudioPatch(handle);
+     } else {

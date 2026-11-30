@@ -1,0 +1,93 @@
+Subject: [PATCH] Bound memory-heavy Java and Soong build actions
+
+diff --git a/android/defs.go b/android/defs.go
+index 753b239cc200d08054f59121dfa0b0cf4620d6d5..d43615b0ffd954cb737b54a277975e2a1049185c 100644
+--- a/android/defs.go
++++ b/android/defs.go
+@@ -163,7 +163,7 @@ var (
+ 	remotePool = blueprint.NewBuiltinPool("remote_pool")
+ 
+ 	// Used for processes that need significant RAM to ensure there are not too many running in parallel.
+-	highmemPool = blueprint.NewBuiltinPool("highmem_pool")
++	HighmemPool = blueprint.NewBuiltinPool("highmem_pool")
+ )
+ 
+ func init() {
+diff --git a/android/rule_builder.go b/android/rule_builder.go
+index 88898f365e0844219dcc8562289912cc5bdaa79d..52052159797ae62011f8c768efa92d329a1c1ea8 100644
+--- a/android/rule_builder.go
++++ b/android/rule_builder.go
+@@ -929,7 +929,7 @@ func (r *RuleBuilder) build(name string, desc string) {
+ 		// remotePool.
+ 		pool = remotePool
+ 	} else if r.highmem {
+-		pool = highmemPool
++		pool = HighmemPool
+ 	} else if r.ctx.Config().UseRemoteBuild() {
+ 		pool = localPool
+ 	}
+diff --git a/java/dex.go b/java/dex.go
+index 8521660e3f2bb6540af9c2ec48ab90065805eb92..ac60f2ac1f98edf5259025f9d0793062e1d5b6e2 100644
+--- a/java/dex.go
++++ b/java/dex.go
+@@ -263,6 +263,7 @@ var d8IncR8Clean = pctx.AndroidStaticRule("d8Incr8-partialcompileclean",
+ 
+ var d8IncR8, d8IncR8RE = pctx.MultiCommandRemoteStaticRules("d8Incr8",
+ 	blueprint.RuleParams{
++		Pool: android.HighmemPool,
+ 		Command: `mkdir -p "$outDir" "$outDir/packages" && ` +
+ 			`rm -f "$outDict" && rm -f "$outConfig" && rm -rf "${outUsageDir}" && ` +
+ 			`mkdir -p $$(dirname ${outUsage}) && ` +
+@@ -365,6 +366,7 @@ var d8r8Clean = pctx.AndroidStaticRule("d8r8-partialcompileclean",
+ 
+ var d8r8, d8r8RE = pctx.MultiCommandRemoteStaticRules("d8r8",
+ 	blueprint.RuleParams{
++		Pool: android.HighmemPool,
+ 		Command: `rm -rf "$outDir" && mkdir -p "$outDir" && ` +
+ 			`rm -f "$outDict" && rm -f "$outConfig" && rm -rf "${outUsageDir}" && ` +
+ 			`mkdir -p $$(dirname ${outUsage}) && ` +
+@@ -423,6 +425,7 @@ var d8r8, d8r8RE = pctx.MultiCommandRemoteStaticRules("d8r8",
+ 
+ var r8, r8RE = pctx.MultiCommandRemoteStaticRules("r8",
+ 	blueprint.RuleParams{
++		Pool: android.HighmemPool,
+ 		Command: `rm -rf "$outDir" && mkdir -p "$outDir" && ` +
+ 			`rm -f "$outDict" && rm -f "$outConfig" && rm -rf "${outUsageDir}" && ` +
+ 			`mkdir -p $$(dirname ${outUsage}) && ` +
+diff --git a/java/kotlin.go b/java/kotlin.go
+index 8706a0df851f6a99cda07095c2e1774de937e26d..46f0864843433ab350fb32a24228f30da78b066d 100644
+--- a/java/kotlin.go
++++ b/java/kotlin.go
+@@ -55,6 +55,7 @@ const moveDeltaStateFile = `mv $newStateFile $priorStateFile && rm $sourceDeltaF
+ 
+ var kotlinc = pctx.AndroidRemoteStaticRule("kotlinc", android.RemoteRuleSupports{},
+ 	blueprint.RuleParams{
++		Pool:    android.HighmemPool,
+ 		Command: inputDeltaCmd + ` && ` + nonIncKotlinCmd + ` && ` + moveDeltaStateFile,
+ 		CommandDeps: []string{
+ 			"${config.FindInputDeltaCmd}",
+@@ -91,6 +92,7 @@ var kotlinJarSnapshot = pctx.AndroidRemoteStaticRule("kotlin-jar-snapshot", andr
+ 
+ var kotlinIncremental = pctx.AndroidRemoteStaticRule("kotlin-incremental", android.RemoteRuleSupports{},
+ 	blueprint.RuleParams{
++		Pool: android.HighmemPool,
+ 		Command: // Incremental
+ 
+ 		inputDeltaCmd + ` && ` +
+diff --git a/ui/build/soong.go b/ui/build/soong.go
+index c9b303c5bf7c217ebe362c788810a4e031e26333..1f5b0fc807d991351197a6e24a570c68d74edc7a 100644
+--- a/ui/build/soong.go
++++ b/ui/build/soong.go
+@@ -226,6 +226,12 @@ func (pb PrimaryBuilderFactory) primaryBuilderInvocation(config Config) bootstra
+ 
+ 	commonArgs = append(commonArgs, "-l", filepath.Join(pb.config.FileListDir(), "Android.bp.list"))
+ 	invocationEnv := make(map[string]string)
++	if memoryLimit := os.Getenv("GOMEMLIMIT"); memoryLimit != "" {
++		invocationEnv["GOMEMLIMIT"] = memoryLimit
++	}
++	if maxProcs := os.Getenv("GOMAXPROCS"); maxProcs != "" {
++		invocationEnv["GOMAXPROCS"] = maxProcs
++	}
+ 	if pb.debugPort != "" {
+ 		//debug mode
+ 		commonArgs = append(commonArgs, "--delve_listen", pb.debugPort,

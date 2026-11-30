@@ -1,4 +1,9 @@
-# LineageOS 17.1 platform patches
+# Platform patches
+
+For Android 16, use the [LineageOS 23.2 patch series](lineage-23.2/README.md).
+The legacy patches below are for LineageOS 17.1 only.
+
+## LineageOS 17.1
 
 Apply each patch from its corresponding source project using `git apply`.
 The patches were checked against these LineageOS 17.1 commits:

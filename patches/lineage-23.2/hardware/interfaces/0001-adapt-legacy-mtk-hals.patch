@@ -1,0 +1,535 @@
+Subject: [PATCH] Adapt MTK audio, Bluetooth, GNSS and sensor HALs
+
+diff --git a/audio/core/all-versions/default/Android.bp b/audio/core/all-versions/default/Android.bp
+index c2fd3c2ef276d3134f83e248ed1c0fa760344e4f..39eea6c801e15cf084f0eb79c1a668b25cdf680f 100644
+--- a/audio/core/all-versions/default/Android.bp
++++ b/audio/core/all-versions/default/Android.bp
+@@ -72,6 +72,9 @@ cc_defaults {
+     cflags: select(soong_config_variable("android_hardware_audio", "skip_speaker_layout_channel_mask_field"), {
+         true: ["-include common/all-versions/SkipSpeakerLayoutChannelMaskField.h"],
+         default: [],
++    }) + select(soong_config_variable("android_hardware_audio", "legacy_streams_without_metadata"), {
++        true: ["-DLEGACY_AUDIO_STREAMS_WITHOUT_METADATA"],
++        default: [],
+     }),
+ }
+ 
+diff --git a/audio/core/all-versions/default/Device.cpp b/audio/core/all-versions/default/Device.cpp
+index ae015a3b16104ecebcaf6ff232bf1f31e74d3428..fdbadd962159c2ee099fee8b3c51d520dc7553bb 100644
+--- a/audio/core/all-versions/default/Device.cpp
++++ b/audio/core/all-versions/default/Device.cpp
+@@ -42,6 +42,51 @@ namespace audio {
+ namespace CPP_VERSION {
+ namespace implementation {
+ 
++#ifdef LEGACY_AUDIO_STREAMS_WITHOUT_METADATA
++namespace {
++
++// The MTK 3.0 HAL predates both the flags word and the speaker layout field.
++struct LegacyAudioPortConfig {
++    uint8_t common[offsetof(audio_port_config, flags)];
++    union {
++        struct {
++            audio_module_handle_t hw_module;
++            audio_devices_t type;
++            char address[AUDIO_DEVICE_MAX_ADDRESS_LEN];
++        } device;
++        audio_port_config_mix_ext mix;
++        audio_port_config_session_ext session;
++    } ext;
++};
++
++static_assert(offsetof(LegacyAudioPortConfig, ext) == offsetof(audio_port_config, flags));
++
++LegacyAudioPortConfig toLegacyPortConfig(const audio_port_config& port) {
++    LegacyAudioPortConfig legacy{};
++    memcpy(legacy.common, &port, sizeof(legacy.common));
++    memcpy(&legacy.ext, &port.ext, sizeof(legacy.ext));
++    return legacy;
++}
++
++std::vector<LegacyAudioPortConfig> toLegacyPortConfigs(const audio_port_config* ports,
++                                                      size_t count) {
++    std::vector<LegacyAudioPortConfig> legacy;
++    legacy.reserve(count);
++    for (size_t i = 0; i < count; ++i) {
++        legacy.push_back(toLegacyPortConfig(ports[i]));
++    }
++    return legacy;
++}
++
++bool usesLegacyPortConfig(const audio_hw_device_t* device) {
++    const hw_module_t* module = device->common.module;
++    return device->common.version == AUDIO_DEVICE_API_VERSION_3_0 && module && module->name &&
++           strcmp(module->name, "MTK Audio HW HAL") == 0;
++}
++
++}  // namespace
++#endif
++
+ using ::android::hardware::audio::common::COMMON_TYPES_CPP_VERSION::implementation::HidlUtils;
+ namespace util {
+ using namespace ::android::hardware::audio::CORE_TYPES_CPP_VERSION::implementation::util;
+@@ -381,9 +426,21 @@ std::tuple<Result, AudioPatchHandle> Device::createOrUpdateAudioPatch(
+             status != NO_ERROR) {
+             return {analyzeStatus("audioPortConfigsToHal;sinks", status), patch};
+         }
+-        retval = analyzeStatus("create_audio_patch",
+-                               mDevice->create_audio_patch(mDevice, sources.size(), &halSources[0],
+-                                                           sinks.size(), &halSinks[0], &halPatch));
++        int status;
++#ifdef LEGACY_AUDIO_STREAMS_WITHOUT_METADATA
++        if (usesLegacyPortConfig(mDevice)) {
++            auto legacySources = toLegacyPortConfigs(halSources.get(), sources.size());
++            auto legacySinks = toLegacyPortConfigs(halSinks.get(), sinks.size());
++            status = mDevice->create_audio_patch(mDevice, sources.size(),
++                    reinterpret_cast<audio_port_config*>(legacySources.data()), sinks.size(),
++                    reinterpret_cast<audio_port_config*>(legacySinks.data()), &halPatch);
++        } else
++#endif
++        {
++            status = mDevice->create_audio_patch(mDevice, sources.size(), halSources.get(),
++                                                 sinks.size(), halSinks.get(), &halPatch);
++        }
++        retval = analyzeStatus("create_audio_patch", status);
+         if (retval == Result::OK) {
+             patch = static_cast<AudioPatchHandle>(halPatch);
+         }
+@@ -448,6 +505,13 @@ Return<Result> Device::setAudioPortConfig(const AudioPortConfig& config) {
+             status != NO_ERROR) {
+             return analyzeStatus("audioPortConfigToHal", status);
+         }
++#ifdef LEGACY_AUDIO_STREAMS_WITHOUT_METADATA
++        if (usesLegacyPortConfig(mDevice)) {
++            auto legacy = toLegacyPortConfig(halPortConfig);
++            return analyzeStatus("set_audio_port_config", mDevice->set_audio_port_config(
++                    mDevice, reinterpret_cast<audio_port_config*>(&legacy)));
++        }
++#endif
+         return analyzeStatus("set_audio_port_config",
+                              mDevice->set_audio_port_config(mDevice, &halPortConfig));
+     }
+diff --git a/audio/core/all-versions/default/StreamIn.cpp b/audio/core/all-versions/default/StreamIn.cpp
+index 2bea425f26cccae5b7f6286e4a06ffd4a2783420..747f086342b347bd27a1245598bfbb29383fd057 100644
+--- a/audio/core/all-versions/default/StreamIn.cpp
++++ b/audio/core/all-versions/default/StreamIn.cpp
+@@ -537,6 +537,7 @@ Return<void> StreamIn::updateSinkMetadata(const SinkMetadata& sinkMetadata) {
+ }
+ #elif MAJOR_VERSION >= 7
+ Return<Result> StreamIn::updateSinkMetadata(const SinkMetadata& sinkMetadata) {
++    if (!mDevice->supportsExtendedStreams()) return Result::NOT_SUPPORTED;
+     if (mDevice->version() < AUDIO_DEVICE_API_VERSION_3_2) {
+         if (mStream->update_sink_metadata == nullptr) {
+             return Result::NOT_SUPPORTED;
+@@ -557,7 +558,7 @@ Return<void> StreamIn::getActiveMicrophones(getActiveMicrophones_cb _hidl_cb) {
+     audio_microphone_characteristic_t mic_array[AUDIO_MICROPHONE_MAX_COUNT];
+ 
+     hidl_vec<MicrophoneInfo> microphones;
+-    if (mStream->get_active_microphones != NULL &&
++    if (mDevice->supportsExtendedStreams() && mStream->get_active_microphones != NULL &&
+         mStream->get_active_microphones(mStream, &mic_array[0], &actual_mics) == 0) {
+         microphones.resize(actual_mics);
+         for (size_t i = 0; i < actual_mics; ++i) {
+@@ -573,7 +574,7 @@ Return<void> StreamIn::getActiveMicrophones(getActiveMicrophones_cb _hidl_cb) {
+ 
+ #if MAJOR_VERSION >= 5
+ Return<Result> StreamIn::setMicrophoneDirection(MicrophoneDirection direction) {
+-    if (mStream->set_microphone_direction == nullptr) {
++    if (!mDevice->supportsExtendedStreams() || mStream->set_microphone_direction == nullptr) {
+         return Result::NOT_SUPPORTED;
+     }
+     if (!common::utils::isValidHidlEnum(direction)) {
+@@ -587,7 +588,7 @@ Return<Result> StreamIn::setMicrophoneDirection(MicrophoneDirection direction) {
+ }
+ 
+ Return<Result> StreamIn::setMicrophoneFieldDimension(float zoom) {
+-    if (mStream->set_microphone_field_dimension == nullptr) {
++    if (!mDevice->supportsExtendedStreams() || mStream->set_microphone_field_dimension == nullptr) {
+         return Result::NOT_SUPPORTED;
+     }
+     if (std::isnan(zoom) || zoom < -1 || zoom > 1) {
+diff --git a/audio/core/all-versions/default/StreamOut.cpp b/audio/core/all-versions/default/StreamOut.cpp
+index 09df4ed43d06f739125f850171d9a56487514c5f..bde8c8bdf6181491f3b68b4544d6a898a0322790 100644
+--- a/audio/core/all-versions/default/StreamOut.cpp
++++ b/audio/core/all-versions/default/StreamOut.cpp
+@@ -646,6 +646,7 @@ Return<void> StreamOut::updateSourceMetadata(const SourceMetadata& sourceMetadat
+ }
+ #elif MAJOR_VERSION >= 7
+ Return<Result> StreamOut::updateSourceMetadata(const SourceMetadata& sourceMetadata) {
++    if (!mDevice->supportsExtendedStreams()) return Result::NOT_SUPPORTED;
+     if (mDevice->version() < AUDIO_DEVICE_API_VERSION_3_2) {
+         if (mStream->update_source_metadata == nullptr) {
+             return Result::NOT_SUPPORTED;
+@@ -668,7 +669,7 @@ Return<Result> StreamOut::selectPresentation(int32_t /*presentationId*/, int32_t
+ #if MAJOR_VERSION >= 6
+ Return<void> StreamOut::getDualMonoMode(getDualMonoMode_cb _hidl_cb) {
+     audio_dual_mono_mode_t mode = AUDIO_DUAL_MONO_MODE_OFF;
+-    Result retval = mStream->get_dual_mono_mode != nullptr
++    Result retval = mDevice->supportsExtendedStreams() && mStream->get_dual_mono_mode != nullptr
+                             ? Stream::analyzeStatus("get_dual_mono_mode",
+                                                     mStream->get_dual_mono_mode(mStream, &mode))
+                             : Result::NOT_SUPPORTED;
+@@ -677,7 +678,7 @@ Return<void> StreamOut::getDualMonoMode(getDualMonoMode_cb _hidl_cb) {
+ }
+ 
+ Return<Result> StreamOut::setDualMonoMode(DualMonoMode mode) {
+-    return mStream->set_dual_mono_mode != nullptr
++    return mDevice->supportsExtendedStreams() && mStream->set_dual_mono_mode != nullptr
+                    ? Stream::analyzeStatus(
+                              "set_dual_mono_mode",
+                              mStream->set_dual_mono_mode(mStream,
+@@ -687,7 +688,7 @@ Return<Result> StreamOut::setDualMonoMode(DualMonoMode mode) {
+ 
+ Return<void> StreamOut::getAudioDescriptionMixLevel(getAudioDescriptionMixLevel_cb _hidl_cb) {
+     float leveldB = -std::numeric_limits<float>::infinity();
+-    Result retval = mStream->get_audio_description_mix_level != nullptr
++    Result retval = mDevice->supportsExtendedStreams() && mStream->get_audio_description_mix_level != nullptr
+                             ? Stream::analyzeStatus(
+                                       "get_audio_description_mix_level",
+                                       mStream->get_audio_description_mix_level(mStream, &leveldB))
+@@ -697,7 +698,7 @@ Return<void> StreamOut::getAudioDescriptionMixLevel(getAudioDescriptionMixLevel_
+ }
+ 
+ Return<Result> StreamOut::setAudioDescriptionMixLevel(float leveldB) {
+-    return mStream->set_audio_description_mix_level != nullptr
++    return mDevice->supportsExtendedStreams() && mStream->set_audio_description_mix_level != nullptr
+                    ? Stream::analyzeStatus(
+                              "set_audio_description_mix_level",
+                              mStream->set_audio_description_mix_level(mStream, leveldB))
+@@ -707,7 +708,7 @@ Return<Result> StreamOut::setAudioDescriptionMixLevel(float leveldB) {
+ Return<void> StreamOut::getPlaybackRateParameters(getPlaybackRateParameters_cb _hidl_cb) {
+     audio_playback_rate_t rate = AUDIO_PLAYBACK_RATE_INITIALIZER;
+     Result retval =
+-            mStream->get_playback_rate_parameters != nullptr
++            mDevice->supportsExtendedStreams() && mStream->get_playback_rate_parameters != nullptr
+                     ? Stream::analyzeStatus("get_playback_rate_parameters",
+                                             mStream->get_playback_rate_parameters(mStream, &rate))
+                     : Result::NOT_SUPPORTED;
+@@ -722,14 +723,14 @@ Return<Result> StreamOut::setPlaybackRateParameters(const PlaybackRate& playback
+             playbackRate.speed, playbackRate.pitch,
+             static_cast<audio_timestretch_stretch_mode_t>(playbackRate.timestretchMode),
+             static_cast<audio_timestretch_fallback_mode_t>(playbackRate.fallbackMode)};
+-    return mStream->set_playback_rate_parameters != nullptr
++    return mDevice->supportsExtendedStreams() && mStream->set_playback_rate_parameters != nullptr
+                    ? Stream::analyzeStatus("set_playback_rate_parameters",
+                                            mStream->set_playback_rate_parameters(mStream, &rate))
+                    : Result::NOT_SUPPORTED;
+ }
+ 
+ Return<Result> StreamOut::setEventCallback(const sp<IStreamOutEventCallback>& callback) {
+-    if (mStream->set_event_callback == nullptr) return Result::NOT_SUPPORTED;
++    if (!mDevice->supportsExtendedStreams() || mStream->set_event_callback == nullptr) return Result::NOT_SUPPORTED;
+     int result = mStream->set_event_callback(mStream, StreamOut::asyncEventCallback, this);
+     if (result == 0) {
+         mEventCallback = callback;
+@@ -764,7 +765,7 @@ int StreamOut::asyncEventCallback(stream_event_callback_type_t event, void* para
+ 
+ #if MAJOR_VERSION == 7 && MINOR_VERSION == 1
+ Return<Result> StreamOut::setLatencyMode(LatencyMode mode) {
+-    return mStream->set_latency_mode != nullptr
++    return mDevice->supportsExtendedStreams() && mStream->set_latency_mode != nullptr
+                    ? Stream::analyzeStatus(
+                              "set_latency_mode",
+                              mStream->set_latency_mode(mStream,
+@@ -778,7 +779,7 @@ Return<void> StreamOut::getRecommendedLatencyModes(getRecommendedLatencyModes_cb
+     size_t num_modes = AUDIO_LATENCY_MODE_CNT;
+     audio_latency_mode_t modes[AUDIO_LATENCY_MODE_CNT];
+ 
+-    if (mStream->get_recommended_latency_modes != nullptr &&
++    if (mDevice->supportsExtendedStreams() && mStream->get_recommended_latency_modes != nullptr &&
+         mStream->get_recommended_latency_modes(mStream, &modes[0], &num_modes) == 0) {
+         if (num_modes == 0 || num_modes > AUDIO_LATENCY_MODE_CNT) {
+             ALOGW("%s invalid number of modes returned: %zu", __func__, num_modes);
+@@ -818,7 +819,7 @@ void StreamOut::latencyModeCallback(audio_latency_mode_t* modes, size_t num_mode
+ 
+ Return<Result> StreamOut::setLatencyModeCallback(
+         const sp<IStreamOutLatencyModeCallback>& callback) {
+-    if (mStream->set_latency_mode_callback == nullptr) return Result::NOT_SUPPORTED;
++    if (!mDevice->supportsExtendedStreams() || mStream->set_latency_mode_callback == nullptr) return Result::NOT_SUPPORTED;
+     int result = mStream->set_latency_mode_callback(mStream, StreamOut::latencyModeCallback, this);
+     if (result == 0) {
+         mLatencyModeCallback = callback;
+diff --git a/audio/core/all-versions/default/include/core/default/Device.h b/audio/core/all-versions/default/include/core/default/Device.h
+index 0696f979832337eac787fe72b52749d0494a93a3..467a783fc47c73c2a4d8f6074ce58c862b8d9114 100644
+--- a/audio/core/all-versions/default/include/core/default/Device.h
++++ b/audio/core/all-versions/default/include/core/default/Device.h
+@@ -173,6 +173,15 @@ struct Device : public IDevice, public ParametersUtil {
+ 
+     uint32_t version() const { return mDevice->common.version; }
+ 
++    bool supportsExtendedStreams() const {
++#ifdef LEGACY_AUDIO_STREAMS_WITHOUT_METADATA
++        // This vendor's 3.0 stream structs stop before the metadata callbacks.
++        return version() >= AUDIO_DEVICE_API_VERSION_3_2;
++#else
++        return true;
++#endif
++    }
++
+   private:
+     bool mIsClosed;
+     audio_hw_device_t* mDevice;
+diff --git a/bluetooth/1.0/default/bluetooth_address.cc b/bluetooth/1.0/default/bluetooth_address.cc
+index df3e84ae37fdbd86eddf40e68c87911fab7cf3f3..b9cb1b7c533028704e9770e095c96dfaac72982d 100644
+--- a/bluetooth/1.0/default/bluetooth_address.cc
++++ b/bluetooth/1.0/default/bluetooth_address.cc
+@@ -89,6 +89,27 @@ bool BluetoothAddress::get_local_address(uint8_t* local_addr) {
+     return true;
+   }
+ 
++  // Some legacy vendors keep the factory address as the first six NVRAM bytes.
++  if (property_get("ro.vendor.bluetooth.nvram_path", property, NULL)) {
++    int addr_fd = open(property, O_RDONLY | O_CLOEXEC);
++    if (addr_fd >= 0) {
++      uint8_t address[kBytes];
++      ssize_t bytes_read;
++      do {
++        bytes_read = read(addr_fd, address, sizeof(address));
++      } while (bytes_read < 0 && errno == EINTR);
++      close(addr_fd);
++      const uint8_t zero[kBytes] = {};
++      const uint8_t invalid[kBytes] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
++      if (bytes_read == kBytes && !(address[0] & 1) &&
++          memcmp(address, zero, kBytes) != 0 && memcmp(address, invalid, kBytes) != 0) {
++        memcpy(local_addr, address, kBytes);
++        return true;
++      }
++      ALOGE("%s: Invalid factory Bluetooth NVRAM record", __func__);
++    }
++  }
++
+   return false;
+ }
+ 
+diff --git a/bluetooth/1.0/default/h4_protocol.cc b/bluetooth/1.0/default/h4_protocol.cc
+index 24596879d0d2d22cf258c97d49ecfc7c89751e87..2a61857faa7e6d83b13b96fa3dfcd9b099fbad7e 100644
+--- a/bluetooth/1.0/default/h4_protocol.cc
++++ b/bluetooth/1.0/default/h4_protocol.cc
+@@ -18,11 +18,13 @@
+ 
+ #define LOG_TAG "android.hardware.bluetooth-hci-h4"
+ 
++#include <android-base/properties.h>
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <log/log.h>
+ #include <sys/uio.h>
+ #include <unistd.h>
++#include <vector>
+ 
+ namespace android {
+ namespace hardware {
+@@ -34,6 +36,17 @@ size_t H4Protocol::Send(uint8_t type, const uint8_t* data, size_t length) {
+                               {const_cast<uint8_t*>(data), length}};
+   struct iovec* iov = iov_array;
+   int iovcnt = sizeof(iov_array) / sizeof(iov_array[0]);
++  static const bool single_write =
++      android::base::GetBoolProperty("ro.vendor.bluetooth.h4_single_write", false);
++  std::vector<uint8_t> packet;
++  if (single_write) {
++    // Legacy MediaTek STP emits a separate transport frame for every write.
++    packet.reserve(1 + length);
++    packet.push_back(type);
++    if (length != 0) packet.insert(packet.end(), data, data + length);
++    iov_array[0] = {packet.data(), packet.size()};
++    iovcnt = 1;
++  }
+   size_t total_bytes = 0;
+   for (int i = 0; i < iovcnt; i++) {
+     total_bytes += iov_array[i].iov_len;
+@@ -42,7 +55,8 @@ size_t H4Protocol::Send(uint8_t type, const uint8_t* data, size_t length) {
+   size_t remaining_bytes = total_bytes;
+ 
+   while (remaining_bytes > 0) {
+-    ssize_t ret = TEMP_FAILURE_RETRY(writev(uart_fd_, iov, iovcnt));
++    ssize_t ret = single_write ? TEMP_FAILURE_RETRY(write(uart_fd_, iov->iov_base, iov->iov_len))
++                               : TEMP_FAILURE_RETRY(writev(uart_fd_, iov, iovcnt));
+     if (ret == -1) {
+       if (errno == EAGAIN) continue;
+       ALOGE("%s error writing to UART (%s)", __func__, strerror(errno));
+diff --git a/gnss/1.0/default/Gnss.cpp b/gnss/1.0/default/Gnss.cpp
+index 7d1cacfcd8ec90ebc339f71a76febedf8814c012..50964f4350d09c70221daa86b0261a606eb06c99 100644
+--- a/gnss/1.0/default/Gnss.cpp
++++ b/gnss/1.0/default/Gnss.cpp
+@@ -260,8 +260,13 @@ void Gnss::nmeaCb(GpsUtcTime timestamp, const char* nmea, int length) {
+         return;
+     }
+ 
+-    android::hardware::hidl_string nmeaString;
+-    nmeaString.setToExternal(nmea, length);
++    if (nmea == nullptr || length <= 0) {
++        ALOGE("%s: Invalid NMEA buffer", __func__);
++        return;
++    }
++
++    // Legacy HAL callbacks provide a byte count without a required terminator.
++    android::hardware::hidl_string nmeaString(nmea, static_cast<size_t>(length));
+     auto ret = sGnssCbIface->gnssNmeaCb(timestamp, nmeaString);
+     if (!ret.isOk()) {
+         ALOGE("%s: Unable to invoke callback", __func__);
+diff --git a/gnss/1.0/default/GnssNavigationMessage.cpp b/gnss/1.0/default/GnssNavigationMessage.cpp
+index 6f509d07cbeaab21af6c05d66eedf8eff66c1522..e6563f80ed91197b5abda0e9d812bb35f9a3b072 100644
+--- a/gnss/1.0/default/GnssNavigationMessage.cpp
++++ b/gnss/1.0/default/GnssNavigationMessage.cpp
+@@ -30,7 +30,7 @@ sp<IGnssNavigationMessageCallback> GnssNavigationMessage::sGnssNavigationMsgCbIf
+ 
+ GpsNavigationMessageCallbacks GnssNavigationMessage::sGnssNavigationMessageCb = {
+     .size = sizeof(GpsNavigationMessageCallbacks),
+-    .navigation_message_callback = nullptr,
++    .navigation_message_callback = gpsNavigationMessageCb,
+     .gnss_navigation_message_callback = gnssNavigationMessageCb
+ };
+ 
+@@ -38,6 +38,29 @@ GnssNavigationMessage::GnssNavigationMessage(
+         const GpsNavigationMessageInterface* gpsNavigationMessageIface) :
+     mGnssNavigationMessageIface(gpsNavigationMessageIface) {}
+ 
++void GnssNavigationMessage::gpsNavigationMessageCb(GpsNavigationMessage* message) {
++    if (message == nullptr || message->size < sizeof(*message) ||
++        message->data == nullptr || message->data_length == 0) {
++        return;
++    }
++
++    // The legacy GPS types use the same low byte as their GNSS GPS equivalents.
++    LegacyGnssNavigationMessage converted{};
++    converted.size = sizeof(converted);
++    converted.svid = message->prn;
++    converted.type = GNSS_NAVIGATION_MESSAGE_TYPE_UNKNOWN;
++    if (message->type >= GPS_NAVIGATION_MESSAGE_TYPE_L1CA &&
++        message->type <= GPS_NAVIGATION_MESSAGE_TYPE_CNAV2) {
++        converted.type = static_cast<GnssNavigationMessageType>(0x0100 | message->type);
++    }
++    converted.status = message->status;
++    converted.message_id = message->message_id;
++    converted.submessage_id = message->submessage_id;
++    converted.data_length = message->data_length;
++    converted.data = message->data;
++    gnssNavigationMessageCb(&converted);
++}
++
+ void GnssNavigationMessage::gnssNavigationMessageCb(LegacyGnssNavigationMessage* message) {
+     if (sGnssNavigationMsgCbIface == nullptr) {
+         ALOGE("%s: GnssNavigation Message Callback Interface configured incorrectly", __func__);
+diff --git a/gnss/1.0/default/GnssNavigationMessage.h b/gnss/1.0/default/GnssNavigationMessage.h
+index 882854bffac31cd58e49d1ac6a81b54c2eae1a32..9d00a16ddb02ddd304790d99479d7ee8bc79f6e3 100644
+--- a/gnss/1.0/default/GnssNavigationMessage.h
++++ b/gnss/1.0/default/GnssNavigationMessage.h
+@@ -57,6 +57,7 @@ struct GnssNavigationMessage : public IGnssNavigationMessage {
+      * Callback methods to be passed into the conventional GNSS HAL by the default implementation.
+      * These methods are not part of the IGnssNavigationMessage base class.
+      */
++    static void gpsNavigationMessageCb(GpsNavigationMessage* message);
+     static void gnssNavigationMessageCb(LegacyGnssNavigationMessage* message);
+ 
+     /*
+diff --git a/sensors/1.0/default/Sensors.cpp b/sensors/1.0/default/Sensors.cpp
+index 1100dd6a2a6b05a645d628db52eba1c356c0e403..d7cb257853dc615cc92b4cd9e5a33a69d708594d 100644
+--- a/sensors/1.0/default/Sensors.cpp
++++ b/sensors/1.0/default/Sensors.cpp
+@@ -93,9 +93,13 @@ Sensors::Sensors()
+         return;
+     }
+ 
+-    // Require all the old HAL APIs to be present except for injection, which
+-    // is considered optional.
+-    CHECK_GE(getHalDeviceVersion(), SENSORS_DEVICE_API_VERSION_1_3);
++    if (getHalDeviceVersion() < SENSORS_DEVICE_API_VERSION_1_1) {
++        LOG(ERROR) << "Unsupported sensors HAL version: " << getHalDeviceVersion();
++        sensors_close_1(mSensorDevice);
++        mSensorDevice = nullptr;
++        mInitCheck = BAD_VALUE;
++        return;
++    }
+ 
+     if (getHalDeviceVersion() == SENSORS_DEVICE_API_VERSION_1_4) {
+         if (mSensorDevice->inject_sensor_data == nullptr) {
+@@ -125,6 +129,34 @@ Return<void> Sensors::getSensorsList(getSensorsList_cb _hidl_cb) {
+         SensorInfo *dst = &out[i];
+ 
+         convertFromSensor(*src, dst);
++        if (getHalDeviceVersion() < SENSORS_DEVICE_API_VERSION_1_3) {
++            // Legacy sensors describe their reporting mode through the sample delay.
++            dst->maxDelay = 0;
++            if (src->minDelay < 0) {
++                dst->flags = SENSOR_FLAG_ONE_SHOT_MODE;
++            } else if (src->minDelay == 0) {
++                dst->flags = SENSOR_FLAG_ON_CHANGE_MODE;
++            } else {
++                dst->flags = SENSOR_FLAG_CONTINUOUS_MODE;
++            }
++            switch (src->type) {
++                case SENSOR_TYPE_PROXIMITY:
++                    dst->flags = SENSOR_FLAG_ON_CHANGE_MODE | SENSOR_FLAG_WAKE_UP;
++                    break;
++                case SENSOR_TYPE_SIGNIFICANT_MOTION:
++                case SENSOR_TYPE_WAKE_GESTURE:
++                case SENSOR_TYPE_GLANCE_GESTURE:
++                case SENSOR_TYPE_PICK_UP_GESTURE:
++                    dst->flags = SENSOR_FLAG_ONE_SHOT_MODE | SENSOR_FLAG_WAKE_UP;
++                    break;
++                case SENSOR_TYPE_TILT_DETECTOR:
++                    dst->flags = SENSOR_FLAG_SPECIAL_REPORTING_MODE | SENSOR_FLAG_WAKE_UP;
++                    break;
++                case SENSOR_TYPE_STEP_DETECTOR:
++                    dst->flags = SENSOR_FLAG_SPECIAL_REPORTING_MODE;
++                    break;
++            }
++        }
+     }
+ 
+     _hidl_cb(out);
+@@ -235,6 +267,13 @@ Return<Result> Sensors::batch(
+         int32_t sensor_handle,
+         int64_t sampling_period_ns,
+         int64_t max_report_latency_ns) {
++    if (mSensorDevice->batch == nullptr) {
++        if (max_report_latency_ns != 0 || mSensorDevice->setDelay == nullptr) {
++            return Result::INVALID_OPERATION;
++        }
++        return ResultFromStatus(mSensorDevice->setDelay(
++                &mSensorDevice->v0, sensor_handle, sampling_period_ns));
++    }
+     return ResultFromStatus(
+             mSensorDevice->batch(
+                 mSensorDevice,
+@@ -245,6 +284,10 @@ Return<Result> Sensors::batch(
+ }
+ 
+ Return<Result> Sensors::flush(int32_t sensor_handle) {
++    if (getHalDeviceVersion() < SENSORS_DEVICE_API_VERSION_1_2 ||
++            mSensorDevice->flush == nullptr) {
++        return Result::INVALID_OPERATION;
++    }
+     return ResultFromStatus(mSensorDevice->flush(mSensorDevice, sensor_handle));
+ }
+ 
+@@ -263,7 +306,8 @@ Return<Result> Sensors::injectSensorData(const Event& event) {
+ 
+ Return<void> Sensors::registerDirectChannel(
+         const SharedMemInfo& mem, registerDirectChannel_cb _hidl_cb) {
+-    if (mSensorDevice->register_direct_channel == nullptr
++    if (getHalDeviceVersion() < SENSORS_DEVICE_API_VERSION_1_4
++            || mSensorDevice->register_direct_channel == nullptr
+             || mSensorDevice->config_direct_report == nullptr) {
+         // HAL does not support
+         _hidl_cb(Result::INVALID_OPERATION, -1);
+@@ -288,7 +332,8 @@ Return<void> Sensors::registerDirectChannel(
+ }
+ 
+ Return<Result> Sensors::unregisterDirectChannel(int32_t channelHandle) {
+-    if (mSensorDevice->register_direct_channel == nullptr
++    if (getHalDeviceVersion() < SENSORS_DEVICE_API_VERSION_1_4
++            || mSensorDevice->register_direct_channel == nullptr
+             || mSensorDevice->config_direct_report == nullptr) {
+         // HAL does not support
+         return Result::INVALID_OPERATION;
+@@ -302,7 +347,8 @@ Return<Result> Sensors::unregisterDirectChannel(int32_t channelHandle) {
+ Return<void> Sensors::configDirectReport(
+         int32_t sensorHandle, int32_t channelHandle, RateLevel rate,
+         configDirectReport_cb _hidl_cb) {
+-    if (mSensorDevice->register_direct_channel == nullptr
++    if (getHalDeviceVersion() < SENSORS_DEVICE_API_VERSION_1_4
++            || mSensorDevice->register_direct_channel == nullptr
+             || mSensorDevice->config_direct_report == nullptr) {
+         // HAL does not support
+         _hidl_cb(Result::INVALID_OPERATION, -1);

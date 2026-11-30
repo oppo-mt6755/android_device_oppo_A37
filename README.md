@@ -1,4 +1,11 @@
-# OPPO A37 — LineageOS 17.1 bring-up
+# OPPO A37m (MT6750) — LineageOS 23.2
+
+The Android 16 port uses the matching `lineage-23.2` branches of the
+device, vendor and kernel trees. Apply the
+[Android 16 platform patches](patches/lineage-23.2/README.md) before building.
+The Android 10 notes below describe the earlier port.
+
+## LineageOS 17.1 bring-up notes
 
 This branch starts from the verified LineageOS 15.1 device, vendor and kernel
 commits:

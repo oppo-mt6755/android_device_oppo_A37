@@ -1,0 +1,49 @@
+Subject: [PATCH] Allow an opt-in networking BPF backport
+
+diff --git a/bpf/netd/BpfHandler.cpp b/bpf/netd/BpfHandler.cpp
+index 7367ec5e979022760611afdf1d4a2512cf1ff94c..5ec6c5b57a51099f90432e967c1b54ff8aec7859 100644
+--- a/bpf/netd/BpfHandler.cpp
++++ b/bpf/netd/BpfHandler.cpp
+@@ -21,6 +21,7 @@
+ #include <linux/bpf.h>
+ #include <inttypes.h>
+ 
++#include <android-base/properties.h>
+ #include <android-base/unique_fd.h>
+ #include <bpf/WaitForProgsLoaded.h>
+ #include <log/log.h>
+@@ -81,13 +82,16 @@ static Status initPrograms(const char* cg2_path) {
+     // This code was mainlined in T, so this should be trivially satisfied.
+     if (!isAtLeastT) return Status("S- platform is unsupported");
+ 
+-    // S requires eBPF support which was only added in 4.9, so this should be satisfied.
+-    if (!isAtLeastKernelVersion(4, 9)) {
++    // An opt-in device may provide the required BPF interfaces on a 3.10 kernel.
++    // The program and map checks below still verify the actual interfaces.
++    const bool hasLegacyBpfBackport = !isAtLeastKernelVersion(4, 9) &&
++            base::GetBoolProperty("ro.netd.bpf_backport", false);
++    if (!hasLegacyBpfBackport && !isAtLeastKernelVersion(4, 9)) {
+         return Status("kernel version < 4.9.0 is unsupported");
+     }
+ 
+     // U bumps the kernel requirement up to 4.14
+-    if (isAtLeastU && !isAtLeastKernelVersion(4, 14)) {
++    if (!hasLegacyBpfBackport && isAtLeastU && !isAtLeastKernelVersion(4, 14)) {
+         return Status("U+ platform with kernel version < 4.14.0 is unsupported");
+     }
+ 
+@@ -97,12 +101,12 @@ static Status initPrograms(const char* cg2_path) {
+     }
+ 
+     // V bumps the kernel requirement up to 4.19
+-    if (isAtLeastV && !isAtLeastKernelVersion(4, 19)) {
++    if (!hasLegacyBpfBackport && isAtLeastV && !isAtLeastKernelVersion(4, 19)) {
+         return Status("V+ platform with kernel version < 4.19.0 is unsupported");
+     }
+ 
+     // 25Q2 bumps the kernel requirement up to 5.4
+-    if (isAtLeast25Q2 && !isAtLeastKernelVersion(5, 4)) {
++    if (!hasLegacyBpfBackport && isAtLeast25Q2 && !isAtLeastKernelVersion(5, 4)) {
+         return Status("25Q2+ platform with kernel version < 5.4.0 is unsupported");
+     }
+ 

@@ -1,0 +1,133 @@
+Subject: [PATCH] Adapt legacy Bluetooth controller replies and scheduling
+
+diff --git a/system/gd/hci/controller_impl.cc b/system/gd/hci/controller_impl.cc
+index 69b2294bbe6b38cb5c1bf8e6b17e2e65b4f320a4..420ecc86194c460fb53ac5692134a878d40a713f 100644
+--- a/system/gd/hci/controller_impl.cc
++++ b/system/gd/hci/controller_impl.cc
+@@ -384,8 +384,10 @@ struct ControllerImpl::impl {
+     }
+     bluetooth::metrics::LogMetricBluetoothLocalSupportedFeatures(
+             page_number, complete_view.GetExtendedLmpFeatures());
+-    // Query all extended features
+-    if (page_number < complete_view.GetMaximumPageNumber()) {
++    // Some controllers advertise extended pages that they cannot return.
++    const uint32_t maximum_page = os::GetSystemPropertyUint32(
++            "ro.bt.max_feature_page", complete_view.GetMaximumPageNumber());
++    if (page_number < complete_view.GetMaximumPageNumber() && page_number < maximum_page) {
+       page_number++;
+       hci_->EnqueueCommand(
+               ReadLocalExtendedFeaturesBuilder::Create(page_number),
+@@ -476,7 +478,14 @@ struct ControllerImpl::impl {
+     log::assert_that(status == ErrorCode::SUCCESS, "Status {}", ErrorCodeText(status));
+   }
+ 
+-  void read_default_erroneous_data_reporting_handler(CommandCompleteView view) {
++  void read_default_erroneous_data_reporting_handler(CommandStatusOrCompleteView response) {
++    if (const auto* status = std::get_if<CommandStatusView>(&response)) {
++      // Some controllers return a status instead of completing this optional command.
++      log::warn("Optional erroneous data reporting command returned status {}",
++                ErrorCodeText(status->GetStatus()));
++      return;
++    }
++    const auto& view = std::get<CommandCompleteView>(response);
+     ASSERT(view.GetCommandOpCode() == OpCode::READ_DEFAULT_ERRONEOUS_DATA_REPORTING);
+     auto complete_view = ReadDefaultErroneousDataReportingCompleteView::Create(view);
+     // Check to see that the opcode was correct.
+@@ -511,7 +520,14 @@ struct ControllerImpl::impl {
+     }
+   }
+ 
+-  void write_default_erroneous_data_reporting_handler(CommandCompleteView view) {
++  void write_default_erroneous_data_reporting_handler(CommandStatusOrCompleteView response) {
++    if (const auto* status = std::get_if<CommandStatusView>(&response)) {
++      // Some controllers return a status instead of completing this optional command.
++      log::warn("Optional erroneous data reporting command returned status {}",
++                ErrorCodeText(status->GetStatus()));
++      return;
++    }
++    const auto& view = std::get<CommandCompleteView>(response);
+     ASSERT(view.GetCommandOpCode() == OpCode::WRITE_DEFAULT_ERRONEOUS_DATA_REPORTING);
+     auto complete_view = WriteDefaultErroneousDataReportingCompleteView::Create(view);
+     // Check to see that the opcode was correct.
+diff --git a/system/osi/src/alarm.cc b/system/osi/src/alarm.cc
+index ee626452212310234dfce577ea19d9816509e2ab..c2b4e04dad1b6d730ac70d6b985d5c23d30def7a 100644
+--- a/system/osi/src/alarm.cc
++++ b/system/osi/src/alarm.cc
+@@ -674,35 +674,35 @@ static void callback_dispatch(void* /* context */) {
+ static bool timer_create_internal(const clockid_t clock_id, timer_t* timer) {
+   log::assert_that(timer != NULL, "assert failed: timer != NULL");
+ 
+-  struct sigevent sigevent;
+-  // create timer with RT priority thread
++  struct sigevent event{};
++  event.sigev_notify = SIGEV_THREAD;
++  event.sigev_notify_function = timer_callback;
++
+   pthread_attr_t thread_attr;
+-  pthread_attr_init(&thread_attr);
+-  pthread_attr_setschedpolicy(&thread_attr, SCHED_FIFO);
+-  struct sched_param param;
+-  param.sched_priority = THREAD_RT_PRIORITY;
+-  pthread_attr_setschedparam(&thread_attr, &param);
+-
+-  memset(&sigevent, 0, sizeof(sigevent));
+-  sigevent.sigev_notify = SIGEV_THREAD;
+-  sigevent.sigev_notify_function = timer_callback;
+-  sigevent.sigev_notify_attributes = &thread_attr;
+-  if (timer_create(clock_id, &sigevent, timer) == -1) {
+-    log::error("unable to create timer with clock {}: {}", clock_id, strerror(errno));
+-    if (clock_id == CLOCK_BOOTTIME_ALARM) {
+-      log::error(
+-              "The kernel might not have support for "
+-              "timer_create(CLOCK_BOOTTIME_ALARM): "
+-              "https://lwn.net/Articles/429925/");
+-      log::error(
+-              "See following patches: "
+-              "https://git.kernel.org/cgit/linux/kernel/git/torvalds/linux.git/log/"
+-              "?qt=grep&q=CLOCK_BOOTTIME_ALARM");
++  if (pthread_attr_init(&thread_attr) == 0) {
++    struct sched_param param{};
++    param.sched_priority = THREAD_RT_PRIORITY;
++    if (pthread_attr_setschedpolicy(&thread_attr, SCHED_FIFO) == 0 &&
++        pthread_attr_setschedparam(&thread_attr, &param) == 0) {
++      event.sigev_notify_attributes = &thread_attr;
+     }
+-    return false;
++    const int result = timer_create(clock_id, &event, timer);
++    pthread_attr_destroy(&thread_attr);
++    if (result == 0) return true;
++    if (errno == EPERM && event.sigev_notify_attributes != nullptr) {
++      log::warn("real-time alarm callback scheduling unavailable for clock {}", clock_id);
++      event.sigev_notify_attributes = nullptr;
++      if (timer_create(clock_id, &event, timer) == 0) return true;
++    }
++  } else if (timer_create(clock_id, &event, timer) == 0) {
++    return true;
+   }
+ 
+-  return true;
++  log::error("unable to create timer with clock {}: {}", clock_id, strerror(errno));
++  if (clock_id == CLOCK_BOOTTIME_ALARM) {
++    log::error("CLOCK_BOOTTIME_ALARM unavailable");
++  }
++  return false;
+ }
+ 
+ static void update_scheduling_stats(alarm_stats_t* stats, uint64_t now_ms, uint64_t deadline_ms) {
+diff --git a/system/stack/btu/main_thread.cc b/system/stack/btu/main_thread.cc
+index b24041a0191f0695c582877f5fe10edf1d96bf50..1467f331e6ee837934e869de40f7e13b6069d98a 100644
+--- a/system/stack/btu/main_thread.cc
++++ b/system/stack/btu/main_thread.cc
+@@ -68,11 +68,7 @@ void main_thread_start_up() {
+     log::fatal("unable to start btu message loop thread.");
+   }
+   if (!main_thread.EnableRealTimeScheduling()) {
+-#if defined(__ANDROID__)
+-    log::fatal("unable to enable real time scheduling");
+-#else
+-    log::error("unable to enable real time scheduling");
+-#endif
++    log::warn("unable to enable real time scheduling; using the normal scheduler");
+   }
+ }
+ 

@@ -1,0 +1,17 @@
+# source project	base revision	patch path
+bionic	ff9fe01e7e1e81febaf32b15fa561aec480a112c	bionic/0001-keep-vendor-libstdcxx-soname.patch
+build/make	e5aaa62172df0f321e68133fa30f42316376bfe8	build/make/0001-preserve-directory-symlinks-in-images.patch
+build/soong	9aa045a2aef10b8089e32e847fed26d9aa3d61be	build/soong/0001-bound-memory-heavy-build-actions.patch
+frameworks/av	eb0cf397d86cac4504055052733d7f8d46359e77	frameworks/av/0001-adapt-mtk-recording-and-avc.patch
+frameworks/base	1ef04f03546366e85f414b6ca5306305d18aa1ef	frameworks/base/0001-handle-missing-power-hal.patch
+frameworks/opt/telephony	748862e98ab585c5d1c879a6edec26ac50c5fe46	frameworks/opt/telephony/0001-adapt-legacy-ril-and-ims.patch
+hardware/interfaces	82c9b52a80f1a7bd9cd6797d52d586334bfa6a0d	hardware/interfaces/0001-adapt-legacy-mtk-hals.patch
+packages/apps/Messaging	21c45dc5ab2870a4f15a5b4629579525a9fe4116	packages/apps/Messaging/0001-handle-absent-appwidget-service.patch
+packages/apps/Settings	e1b8cd2dde2edd8c513362efc55a770270dce899	packages/apps/Settings/0001-show-reader-only-nfc-settings.patch
+packages/modules/Bluetooth	52cfc06f1464df726c11b47b7ad764ebc5b8f0bf	packages/modules/Bluetooth/0001-handle-legacy-controller-and-scheduling.patch
+packages/modules/Connectivity	c9f3e7795256bd4a3f99d02e604e24fd1552c2b3	packages/modules/Connectivity/0001-allow-opt-in-bpf-backport.patch
+packages/modules/Nfc	c41fb61151e8d9b55d0b300a0b36011f4c4b65cc	packages/modules/Nfc/0001-guard-card-emulation-in-reader-mode.patch
+system/core	eb2de7321317226bbc1951382b3171fa59bb4d1d	system/core/0001-support-legacy-cgroups-and-callstack.patch
+system/memory/libmeminfo	49326ec942a00db8994f2dc69796ea28c99643e1	system/memory/libmeminfo/0001-handle-missing-gpu-bpf-map.patch
+system/sepolicy	885cc500f6078a766d1f6def5ce4c06c55841773	system/sepolicy/0001-label-audio-and-bpf-compat-properties.patch
+vendor/lineage	1a4ed79aae70c4ac5ef21c17c27c98f2f651e16a	vendor/lineage/0001-export-legacy-kernel-uapi.patch

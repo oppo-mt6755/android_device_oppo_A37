@@ -1,0 +1,17 @@
+Subject: [PATCH] Guard NFC startup on reader-only devices
+
+diff --git a/NfcNci/src/com/android/nfc/NfcService.java b/NfcNci/src/com/android/nfc/NfcService.java
+index a9cf687cded2ac4521f868466ad810547e9fcbb4..baa22e52c0b3daee09f13578887e65369728a59c 100644
+--- a/NfcNci/src/com/android/nfc/NfcService.java
++++ b/NfcNci/src/com/android/nfc/NfcService.java
+@@ -1929,7 +1929,9 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback
+             WatchDogThread watchDog = new WatchDogThread("enableInternal", INIT_WATCHDOG_MS);
+             watchDog.start();
+ 
+-            mCardEmulationManager.updateForDefaultSwpToEuicc();
++            if (mCardEmulationManager != null) {
++                mCardEmulationManager.updateForDefaultSwpToEuicc();
++            }
+             try {
+                 mRoutingWakeLock.acquire();
+                 try {

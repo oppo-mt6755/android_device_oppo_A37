@@ -1,0 +1,19 @@
+Subject: [PATCH] Preserve the legacy vendor libstdc++ filename
+
+diff --git a/libc/Android.bp b/libc/Android.bp
+index efba83b6e3b83adde94eff41b1c006420c34a629..f20c14cca844ef82202ec956efb5be946994cc42 100644
+--- a/libc/Android.bp
++++ b/libc/Android.bp
+@@ -1817,8 +1817,12 @@ cc_library {
+ 
+ cc_library_shared {
+     name: "libstdc++_vendor",
++    stem: "libstdc++",
+     defaults: ["libstdc++_defaults"],
+     soc_specific: true,
++    ramdisk_available: false,
++    vendor_ramdisk_available: false,
++    recovery_available: false,
+ }
+ 
+ genrule {
