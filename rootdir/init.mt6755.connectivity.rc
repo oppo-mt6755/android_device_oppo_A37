@@ -83,10 +83,11 @@ service wmt_launcher /vendor/bin/wmt_launcher -p /vendor/firmware/
 service wpa_supplicant /vendor/bin/hw/wpa_supplicant \
     -Dnl80211 -O/data/vendor/wifi/wpa/sockets -g@android:wpa_wlan0
     class main
-    interface android.hardware.wifi.supplicant@1.0::ISupplicant default
-    interface android.hardware.wifi.supplicant@1.1::ISupplicant default
-    interface android.hardware.wifi.supplicant@1.2::ISupplicant default
+    interface aidl android.hardware.wifi.supplicant.ISupplicant/default
     socket wpa_wlan0 dgram 0660 wifi wifi
+    user wifi
+    group wifi net_raw net_admin
+    capabilities NET_RAW NET_ADMIN
     disabled
     oneshot
 

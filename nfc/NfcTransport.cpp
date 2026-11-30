@@ -2,6 +2,7 @@
 #define LOG_TAG "NfcMt6605"
 
 #include <android-base/file.h>
+#include <android-base/properties.h>
 #include <android-base/unique_fd.h>
 #include <android/hardware/nfc/1.0/types.h>
 #include <hardware/nfc.h>
@@ -90,7 +91,8 @@ unique_fd Connect() {
 class Connection {
 public:
     Connection(unique_fd fd, nfc_stack_callback_t* event, nfc_stack_data_callback_t* data)
-        : fd_(std::move(fd)), event_(event), data_(data) {}
+        : fd_(std::move(fd)), event_(event), data_(data),
+          trace_(android::base::GetBoolProperty("persist.nfc.vendor_debug_enabled", false)) {}
 
     bool Connected() const { return connected_; }
 
@@ -108,6 +110,7 @@ public:
     }
 
     bool Write(Packet& packet) {
+        TracePacket("TX", packet);
         if (iso15693Active_ && packet.length == kDeactivateToDiscovery.size() &&
             memcmp(packet.bytes.data(), kDeactivateToDiscovery.data(), packet.length) == 0) {
             // MT6605 can acknowledge the direct transition without restarting polling.
@@ -146,6 +149,7 @@ public:
                     break;
                 }
                 if (packet.length != 0) {
+                    TracePacket("RX", packet);
                     UpdatePollingState(packet);
                     data_(packet.length, packet.bytes.data());
                 }
@@ -200,6 +204,12 @@ public:
     }
 
 private:
+    void TracePacket(const char* direction, const Packet& packet) const {
+        if (!trace_ || packet.length < 3 || (packet.bytes[0] & 0xe0) == 0) return;
+        ALOGD("NCI %s header %02x %02x %02x", direction, packet.bytes[0],
+              packet.bytes[1], packet.bytes[2]);
+    }
+
     void UpdatePollingState(const Packet& packet) {
         if (packet.length < 3 || packet.bytes[0] != kRfNotification) return;
         if (packet.bytes[1] == kRfInterfaceActivated && packet.length >= 7) {
@@ -228,6 +238,7 @@ private:
     const unique_fd fd_;
     nfc_stack_callback_t* const event_;
     nfc_stack_data_callback_t* const data_;
+    const bool trace_;
     std::mutex write_lock_;
     std::mutex discovery_lock_;
     std::condition_variable discovery_ready_;

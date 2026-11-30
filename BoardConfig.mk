@@ -1,5 +1,8 @@
 DEVICE_PATH := device/oppo/A37
 
+# The legacy vendor tree packages device-specific ELF blobs in the system image.
+BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES := true
+
 # MTK Hardware
 BOARD_HAS_MTK_HARDWARE := true
 
@@ -22,22 +25,22 @@ TARGET_KERNEL_HAVE_EXFAT := true
 USE_XML_AUDIO_POLICY_CONF := 1
 
 # Wireless
-BOARD_WLAN_DEVICE := MediaTek
 WPA_SUPPLICANT_VERSION := VER_0_8_X
 BOARD_HOSTAPD_DRIVER := NL80211
-BOARD_HOSTAPD_PRIVATE_LIB := lib_driver_cmd_mt66xx
 BOARD_WPA_SUPPLICANT_DRIVER := NL80211
-BOARD_WPA_SUPPLICANT_PRIVATE_LIB := lib_driver_cmd_mt66xx
-WIFI_DRIVER_FW_PATH_PARAM := /dev/wmtWifi
-WIFI_DRIVER_FW_PATH_AP := AP
-WIFI_DRIVER_FW_PATH_STA := STA
-WIFI_DRIVER_FW_PATH_P2P := P2P
-WIFI_DRIVER_STATE_CTRL_PARAM := /dev/wmtWifi
-WIFI_DRIVER_STATE_ON := 1
-WIFI_DRIVER_STATE_OFF := 0
+WIFI_DRIVER_FW_PATH_PARAM := "/dev/wmtWifi"
+WIFI_DRIVER_FW_PATH_AP := "AP"
+WIFI_DRIVER_FW_PATH_STA := "STA"
+WIFI_DRIVER_FW_PATH_P2P := "P2P"
+WIFI_DRIVER_STATE_CTRL_PARAM := "/dev/wmtWifi"
+WIFI_DRIVER_STATE_ON := "1"
+WIFI_DRIVER_STATE_OFF := "0"
 
 # Bluetooth
 BOARD_HAVE_BLUETOOTH := true
+
+# Camera
+$(call soong_config_set_bool,camera,override_format_from_reserved,true)
 
 # DEXPREOPT
 ifneq ($(TARGET_BUILD_VARIANT),user)
@@ -64,28 +67,39 @@ TARGET_2ND_CPU_VARIANT := cortex-a53
 TARGET_BOOTLOADER_BOARD_NAME := A37
 
 # Kernel
-TARGET_USES_64_BIT_BINDER := true
 BOARD_USES_FULL_RECOVERY_IMAGE := true
 BOARD_KERNEL_IMAGE_NAME := Image.gz-dtb
 BOARD_KERNEL_BASE := 0x40000000
 BOARD_KERNEL_PAGESIZE := 2048
-BOARD_KERNEL_CMDLINE := bootopt=64S3,32N2,64N2 androidboot.selinux=permissive
+BOARD_BOOT_HEADER_VERSION := 0
+BOARD_KERNEL_CMDLINE := bootopt=64S3,32N2,64N2 androidboot.hardware=mt6755 androidboot.selinux=permissive
 BOARD_MKBOOTIMG_ARGS := --board A37 --kernel_offset 0x00080000 --ramdisk_offset 0x05000000 --second_offset 0x00f00000 --tags_offset 0x04000000
 TARGET_KERNEL_ARCH := arm64
+TARGET_KERNEL_CLANG_COMPILE := true
+TARGET_KERNEL_LLVM_BINUTILS := false
+# The legacy ARM64 linker script and relocations use GNU binutils.
+KERNEL_CC = CC=$(TARGET_KERNEL_CLANG_PATH)/bin/clang LD=$(KERNEL_TOOLCHAIN_PATH)ld
+TARGET_KERNEL_ADDITIONAL_FLAGS := -j18 HOSTCFLAGS=-fcommon
 TARGET_KERNEL_CROSS_COMPILE_PREFIX := aarch64-linux-android-
 TARGET_KERNEL_SOURCE := kernel/oppo/mt6750
 TARGET_KERNEL_CONFIG := oppo6750_15127_debug_defconfig
+# Keep the device ALSA ABI and let Bionic supply per-architecture headers.
+TARGET_KERNEL_UAPI_HEADER_DIRS := sound
 
 # Partitions
 BOARD_BOOTIMAGE_PARTITION_SIZE := 16777216
 BOARD_RECOVERYIMAGE_PARTITION_SIZE := 16777216
 BOARD_CACHEIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_CACHEIMAGE_PARTITION_SIZE := 268435456
+BOARD_SYSTEMIMAGE_EXTFS_INODE_COUNT := 16384
 BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_SYSTEMIMAGE_PARTITION_SIZE := 2147483648
 BOARD_USERDATAIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_USERDATAIMAGE_PARTITION_SIZE := 13048462336
+BOARD_EXT4_SHARE_DUP_BLOCKS := true
 BOARD_FLASH_BLOCK_SIZE := 4096
+BOARD_AVB_ENABLE := false
+AB_OTA_UPDATER := false
 
 TARGET_USERIMAGES_USE_EXT4 := true
 
@@ -104,27 +118,17 @@ TARGET_PROVIDES_LIBLIGHT := true
 TARGET_RECOVERY_FSTAB := $(DEVICE_PATH)/recovery/fstab.mt6755
 TARGET_RELEASETOOLS_EXTENSIONS := $(DEVICE_PATH)
 
-TARGET_SYSTEM_PROP := $(DEVICE_PATH)/system.prop
+TARGET_SYSTEM_PROP += $(DEVICE_PATH)/system.prop
 
 # SELinux
-BOARD_SEPOLICY_DIRS += device/oppo/A37/sepolicy/boot device/oppo/A37/sepolicy/audio
+BOARD_VENDOR_SEPOLICY_DIRS += device/oppo/A37/sepolicy/boot device/oppo/A37/sepolicy/audio
 
-# This kernel exposes the legacy f_adb character device.
-TARGET_USES_LEGACY_ADB_INTERFACE := true
 TARGET_COPY_OUT_VENDOR := system/vendor
+DEVICE_MANIFEST_FILE := $(DEVICE_PATH)/manifest.xml
 TARGET_USES_HWC2 := true
 KERNEL_TOOLCHAIN := $(abspath prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/bin)
 
-# The legacy HAL reads calibration files owned by the system group.
-TARGET_USES_CUSTOM_AUDIO_SERVICE_RC := true
-TARGET_USES_LEGACY_AUDIO_HAL := true
-
-BOARD_HAL_STATIC_LIBRARIES += libhealthd.mt6755
-
-TARGET_USES_CUSTOM_SENSORS_SERVICE_RC := true
-TARGET_USES_CUSTOM_BLUETOOTH_SERVICE_RC := true
-BOARD_SEPOLICY_DIRS += device/oppo/A37/sepolicy/connectivity
-TARGET_USES_CUSTOM_WIFI_SERVICE_RC := true
+BOARD_VENDOR_SEPOLICY_DIRS += device/oppo/A37/sepolicy/connectivity
 
 # The LCD resume path does not restore LED-class brightness in charger mode.
 TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
@@ -137,19 +141,5 @@ BOARD_PROVIDES_LIBRIL := true
 SIM_COUNT := 2
 
 
-# Legacy MTK camera, following Hermes's HAL1 integration.
-TARGET_HAS_LEGACY_CAMERA_HAL1 := true
-TARGET_NEEDS_LEGACY_CAMERA_HAL1_DYN_NATIVE_HANDLE := true
-
-# Legacy in-process camera reads system-owned calibration data.
-TARGET_USES_CUSTOM_MEDIASERVER_RC := true
-
-# Keep a ramdisk-based first-stage init with the existing non-Treble kernel.
-BOARD_BUILD_SYSTEM_ROOT_IMAGE := false
-TARGET_FLATTEN_APEX := true
-BOARD_PROPERTY_OVERRIDES_SPLIT_ENABLED := false
 BOARD_ROOT_EXTRA_FOLDERS += nvdata persistent protect_f protect_s
-
-TARGET_USES_CUSTOM_HAL_SERVICE_RC := true
-
-
+BOARD_USES_METADATA_PARTITION := true

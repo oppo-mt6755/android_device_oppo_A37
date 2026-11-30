@@ -9,7 +9,8 @@ include $(CLEAR_VARS)
 
 LOCAL_SRC_FILES := \
 	GraphicBufferExtra.cpp \
-	GraphicBufferExtra_hal.cpp
+	GraphicBufferExtra_hal.cpp \
+	memset16.c
 
 LOCAL_C_INCLUDES := \
 	$(LOCAL_PATH)/include

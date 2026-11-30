@@ -1,0 +1,29 @@
+diff --git a/media/libstagefright/ACodec.cpp b/media/libstagefright/ACodec.cpp
+index 2822123..5f81ba4 100644
+--- a/media/libstagefright/ACodec.cpp
++++ b/media/libstagefright/ACodec.cpp
+@@ -4661,6 +4661,24 @@ status_t ACodec::setupAVCEncoderParameters(const sp<AMessage> &msg) {
+         h264type.eLevel = static_cast<OMX_VIDEO_AVCLEVELTYPE>(level);
+     } else {
+         h264type.eProfile = OMX_VIDEO_AVCProfileBaseline;
++        // Older MediaTek AVC encoders default to Level 3.1 even for streams
++        // that need a higher level. Keep explicitly requested levels intact.
++        if (mComponentName == "OMX.MTK.VIDEO.ENCODER.AVC") {
++            int32_t width, height;
++            if (msg->findInt32("width", &width) && msg->findInt32("height", &height)
++                    && width > 0 && height > 0 && frameRate > 0 && bitrate > 0) {
++                const int level = getAVCLevelFor(
++                        width, height, static_cast<int>(ceilf(frameRate)), bitrate);
++                if (level > static_cast<int>(h264type.eLevel)) {
++                    err = verifySupportForProfileAndLevel(
++                            kPortIndexOutput, h264type.eProfile, level);
++                    if (err != OK) {
++                        return err;
++                    }
++                    h264type.eLevel = static_cast<OMX_VIDEO_AVCLEVELTYPE>(level);
++                }
++            }
++        }
+ #if 0   /* DON'T YET DEFAULT TO HIGHEST PROFILE */
+         // Use largest supported profile for AVC recording if profile is not specified.
+         for (OMX_VIDEO_AVCPROFILETYPE profile : {

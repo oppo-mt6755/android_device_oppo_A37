@@ -1,3 +1,4 @@
+#include <inttypes.h>
 #include <stdint.h>
 #include <fcntl.h>
 #include <sys/socket.h>
@@ -13,8 +14,6 @@
 #include <netlink/object-api.h>
 #include <netlink/netlink.h>
 #include <netlink/socket.h>
-#include <netlink-private/object-api.h>
-#include <netlink-private/types.h>
 
 #include "nl80211_copy.h"
 
@@ -25,7 +24,7 @@
 #include <utils/Log.h>
 #include <utils/String8.h>
 
-#include "wifi_hal.h"
+#include <hardware_legacy/wifi_hal.h>
 #include "common.h"
 #include "cpp_bindings.h"
 
@@ -163,7 +162,7 @@ protected:
             len -= NLA_HDRLEN;
         }
 
-        ALOGD("wiphy_id=%d, if_id=%d, Id=%0x, subcmd=%d, len=%d, expected len=%d", wiphy_id, if_id, id, subcmd, len,
+        ALOGD("wiphy_id=%d, if_id=%d, Id=%0x, subcmd=%d, len=%d, expected len=%zu", wiphy_id, if_id, id, subcmd, len,
                     sizeof(*mCapabilities));
         if (payload)
             memcpy(mCapabilities, payload, min(len, (int) sizeof(*mCapabilities)));
@@ -210,7 +209,7 @@ protected:
 	void *data = reply.get_vendor_data();
 	int len = reply.get_vendor_data_len();
 
-	ALOGD("Id = %0x, subcmd = %d, len = %d, expected len = %d", id, subcmd, len,
+	ALOGD("Id = %0x, subcmd = %d, len = %d, expected len = %zu", id, subcmd, len,
 		sizeof(*mResponderInfo));
 
 	memcpy(mResponderInfo, data, min(len, (int) sizeof(*mResponderInfo)));
@@ -261,7 +260,7 @@ protected:
 	void *data = reply.get_vendor_data();
 	int len = reply.get_vendor_data_len();
 
-	ALOGD("Id = %0x, subcmd = %d, len = %d, expected len = %d", id, subcmd, len,
+	ALOGD("Id = %0x, subcmd = %d, len = %d, expected len = %zu", id, subcmd, len,
 		sizeof(*mResponderInfo));
 
 	memcpy(mResponderInfo, data, min(len, (int) sizeof(*mResponderInfo)));
@@ -570,7 +569,7 @@ public:
 		        totalCnt++;
 		        ALOGI("retrived rtt_result : \n\tburst_num :%d, measurement_number : %d, success_number : %d\n"
 				"\tnumber_per_burst_peer : %d, status : %s, retry_after_duration : %d s\n"
-				"\trssi : %d dbm, rx_rate : %d Kbps, rtt : %llu ns, rtt_sd : %llu\n"
+				"\trssi : %d dbm, rx_rate : %d Kbps, rtt : %" PRId64 " ns, rtt_sd : %" PRId64 "\n"
 				"\tdistance : %d, burst_duration : %d ms, negotiated_burst_num : %d\n",
 				rtt_result->burst_num, rtt_result->measurement_number,
 				rtt_result->success_number, rtt_result->number_per_burst_peer,

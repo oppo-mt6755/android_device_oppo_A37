@@ -36,6 +36,10 @@ ril_shared_libs := \
     libhidltransport \
     libhwbinder \
     android.hardware.radio@1.0 \
+    android.hardware.radio@1.1 \
+    android.hardware.radio@1.2 \
+    android.hardware.radio@1.3 \
+    android.hardware.radio@1.4 \
     android.hardware.radio.deprecated@1.0
 
 ril_inc := external/nanopb-c \
@@ -77,14 +81,12 @@ LOCAL_C_INCLUDES += $(ril_inc) hardware/ril/include
 
 LOCAL_EXPORT_C_INCLUDE_DIRS := $(DEVICE_PATH)/mtk/ril/include
 
-LOCAL_MODULE:= libril
+LOCAL_MODULE := libril-mtk-legacy
 
 LOCAL_CLANG := true
 
 LOCAL_SANITIZE := integer
 
-# The retained MTK ELF has a legacy symbol table rejected by LLD.
-LOCAL_USE_CLANG_LLD := false
 include $(BUILD_SHARED_LIBRARY)
 
 endif # BOARD_PROVIDES_LIBRIL

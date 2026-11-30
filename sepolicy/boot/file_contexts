@@ -7,3 +7,4 @@
 /persistent                         u:object_r:mnt_vendor_file:s0
 /protect_f                          u:object_r:mnt_vendor_file:s0
 /protect_s                          u:object_r:mnt_vendor_file:s0
+/(vendor|system/vendor)/bin/hw/rild-mtk    u:object_r:rild_exec:s0

@@ -1,9 +1,14 @@
 // Legacy GraphicBuffer constructors, following the Hermes mtkui shim.
 #include <new>
 #include <ui/GraphicBuffer.h>
+#include <utils/Thread.h>
 
-// Keep the vendor camera allocation fix in sync with the platform object.
-static_assert(sizeof(android::GraphicBuffer) == 160, "Update the camera allocation fix");
+extern "C" android::status_t legacy_camera_thread_run(android::Thread* thread, const char* name,
+                                                      int32_t priority, size_t stack) {
+    // Oreo's Thread::run could acquire the initial strong reference itself.
+    const android::sp<android::Thread> owner(thread);
+    return owner->Thread::run(name ? name : "MtkCamera", priority, stack);
+}
 
 extern "C" void legacy_graphic_buffer(android::GraphicBuffer*, uint32_t,
         uint32_t, int, uint32_t) __asm__("_ZN7android13GraphicBufferC1Ejjij");
@@ -49,10 +54,16 @@ extern "C" void legacy_buffer_from_window(android::GraphicBuffer* self,
 extern "C" void legacy_buffer_item_consumer(android::BufferItemConsumer*,
         const android::sp<android::IGraphicBufferConsumer>&, uint32_t, int, bool)
         __asm__("_ZN7android18BufferItemConsumerC1ERKNS_2spINS_22IGraphicBufferConsumerEEEjib");
+// Invoke the platform constructor directly on the vendor's in-place allocation.
+// The corresponding constructor is protected on Android 16.
+extern "C" void construct_buffer_item_consumer(android::BufferItemConsumer*,
+        const android::sp<android::IGraphicBufferConsumer>&, uint64_t, int, bool)
+        __asm__("_ZN7android18BufferItemConsumerC1ERKNS_2spINS_22IGraphicBufferConsumerEEEyib");
+
 extern "C" void legacy_buffer_item_consumer(android::BufferItemConsumer* self,
         const android::sp<android::IGraphicBufferConsumer>& consumer,
         uint32_t usage, int count, bool controlled) {
-    new (self) android::BufferItemConsumer(consumer, static_cast<uint64_t>(usage), count, controlled);
+    construct_buffer_item_consumer(self, consumer, usage, count, controlled);
 }
 
 #include <ui/GraphicBufferMapper.h>

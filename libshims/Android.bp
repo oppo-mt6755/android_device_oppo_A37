@@ -1,0 +1,27 @@
+// The legacy camera HAL's vendor namespace needs only CameraParameters.
+cc_library_shared {
+    name: "libmtk_camera_parameters",
+    stem: "libcamera_client",
+    vendor: true,
+    compile_multilib: "32",
+    srcs: ["ui/camera_parameters.cpp"],
+    include_dirs: ["frameworks/av/camera", "frameworks/av/camera/include"],
+    shared_libs: ["libcutils", "liblog", "libutils"],
+}
+
+cc_library_shared {
+    name: "libshim_camera_sensor",
+    vendor: true,
+    compile_multilib: "32",
+    srcs: ["ui/camera_sensor.cpp"],
+    header_libs: ["libandroid_sensor_headers"],
+    static_libs: ["android.hardware.sensors-V1-convert"],
+    shared_libs: [
+        "android.frameworks.sensorservice-V1-ndk",
+        "android.hardware.sensors-V3-ndk",
+        "libbase",
+        "libbinder_ndk",
+        "liblog",
+        "libutils",
+    ],
+}

@@ -69,6 +69,9 @@ int getCurrentCallsResponse(int slotId,
                            int responseType, int serial, RIL_Errno e, void *response,
                            size_t responselen);
 
+int emergencyDialResponse(int slotId, int responseType, int serial, RIL_Errno e,
+                          void *response, size_t responseLen);
+
 int dialResponse(int slotId,
                 int responseType, int serial, RIL_Errno e, void *response, size_t responselen);
 

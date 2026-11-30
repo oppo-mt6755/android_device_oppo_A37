@@ -1,4 +1,4 @@
-on property:sys.boot_completed=1
+on property:sys.boot_completed=1 && property:init.svc.ril-daemon-mtk=running
     start mal-daemon
     start volte_stack
     start volte_ua
@@ -29,11 +29,14 @@ service volte_imcb /vendor/bin/volte_imcb
     socket volte_vt.socket stream 0660 root radio
     disabled
 
-service vtservice /vendor/bin/vtservice
+# Select the platform linker namespace for this legacy media executable only.
+service vtservice /system_ext/bin/vtservice
+    setenv LD_LIBRARY_PATH /system/lib:/system_ext/lib:/vendor/lib:/apex/com.android.art/lib
     class main
     user media
     group radio audio camera inet net_bt net_bt_admin media system
     disabled
+    oneshot
 
 service mal-daemon /vendor/bin/mtkmal
     class main

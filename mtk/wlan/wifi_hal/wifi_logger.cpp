@@ -13,8 +13,6 @@
 #include <netlink/object-api.h>
 #include <netlink/netlink.h>
 #include <netlink/socket.h>
-#include <netlink-private/object-api.h>
-#include <netlink-private/types.h>
 
 #include "nl80211_copy.h"
 #include "sync.h"
@@ -23,7 +21,7 @@
 
 #include <utils/Log.h>
 
-#include "wifi_hal.h"
+#include <hardware_legacy/wifi_hal.h>
 #include "common.h"
 #include "cpp_bindings.h"
 
@@ -363,7 +361,7 @@ public:
                 void *data = reply.get_vendor_data();
                 int len = reply.get_vendor_data_len();
 
-                ALOGD("len = %d, expected len = %d", len, sizeof(unsigned int));
+                ALOGD("len = %d, expected len = %zu", len, sizeof(unsigned int));
                 memcpy(mSupport, data, sizeof(unsigned int));
                 break;
             }
@@ -437,23 +435,6 @@ wifi_error wifi_get_ring_buffers_status(wifi_interface_handle iface,
         return result;
     } else {
         ALOGE("Ring status buffer NULL");
-        return  WIFI_ERROR_INVALID_ARGS;
-    }
-}
-
-/* API to get supportable feature */
-wifi_error wifi_get_logger_supported_feature_set(wifi_interface_handle iface,
-        unsigned int *support)
-{
-    if (support) {
-	return wifi_get_supported_feature_set(iface, (feature_set*)support);
-/*	DebugCommand *cmd = new DebugCommand(iface, support, GET_FEATURE);
-        NULL_CHECK_RETURN(cmd, "memory allocation failure", WIFI_ERROR_OUT_OF_MEMORY);
-        wifi_error result = (wifi_error)cmd->start();
-        cmd->releaseRef();
-        return result;*/
-    } else {
-        ALOGE("Get support buffer NULL");
         return  WIFI_ERROR_INVALID_ARGS;
     }
 }

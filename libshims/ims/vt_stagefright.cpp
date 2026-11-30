@@ -55,6 +55,17 @@ extern "C" void _ZN7android11AudioSourceC1E14audio_source_tRKNS_8String16Ejjjji(
     LOG_ALWAYS_FATAL("Legacy video-call audio sources are unsupported");
 }
 
+extern "C" void _ZN7android16NuMediaExtractorC1Ev(void *) {
+    LOG_ALWAYS_FATAL("Legacy video-call media extractor layout is unsupported");
+}
+
+extern "C" void* legacy_vt_create_camera_source()
+        __asm__("_ZN7android12CameraSource16CreateFromCameraERKNS_2spINS_8hardware7ICameraEEERKNS1_INS_21ICameraRecordingProxyEEEiRKNS_8String16EjiNS_4SizeEiRKNS1_INS_22IGraphicBufferProducerEEEb");
+
+extern "C" void* legacy_vt_create_camera_source() {
+    return nullptr;
+}
+
 extern "C" void _ZThn4_N7android11MediaSourceD0Ev(void *) {
     LOG_ALWAYS_FATAL("Legacy video-call MediaSource layout is unsupported");
 }

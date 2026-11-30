@@ -50,12 +50,10 @@
 #include <telephony/ril.h>
 #include <telephony/ril_cdma_sms.h>
 #include <cutils/sockets.h>
-#include <cutils/jstring.h>
 #include <telephony/record_stream.h>
 #include <utils/Log.h>
 #include <utils/SystemClock.h>
 #include <pthread.h>
-#include <cutils/jstring.h>
 #include <sys/types.h>
 #include <sys/limits.h>
 #include <sys/system_properties.h>
@@ -792,12 +790,13 @@ void clearPendingBuffer(BUF_FMTS bf, void *buf, size_t buflen)
             break;
         case FMT_DATAPROF: {
                 RIL_DataProfileInfo **dataProfilePtrs = (RIL_DataProfileInfo **)buf;
-                int numProfiles = buflen / sizeof(RIL_DataProfileInfo *);
-                for (int i = 0; i < numProfiles; i++) {
-                    RIL_DataProfileInfo *dp = dataProfilePtrs[i];
+                const size_t numProfiles = buflen / sizeof(RIL_DataProfileInfo *);
+                for (size_t i = 0; i < numProfiles; ++i) {
+                    const RIL_DataProfileInfo *dp = dataProfilePtrs[i];
                     memsetAndFreeStrings(4, dp->apn, dp->protocol, dp->user, dp->password);
-                    free(dp);
                 }
+                // The pointer array refers to a single contiguous profile allocation.
+                if (numProfiles != 0) free(dataProfilePtrs[0]);
             }
             break;
         default:
@@ -847,18 +846,6 @@ static void dispatchVendorRequest(int request, void *buf, size_t buflen,
     s_callbacksSocket.onRequest(request, buf, buflen, pRI, pRI->socket_id);
 }
 
-struct DataAllowedRequest {
-    RequestInfo *request;
-    int allowed;
-};
-
-static void dispatchDataAllowed(void *param) {
-    auto *pending = static_cast<DataAllowedRequest *>(param);
-    dispatchVendorRequest(RIL_REQUEST_ALLOW_DATA, &pending->allowed,
-                          sizeof(pending->allowed), pending->request);
-    delete pending;
-}
-
 #ifdef RIL_CHANNEL_QUEUING
 void my_dequeue(int slot, RILChannelId cid)
 {
@@ -904,14 +891,6 @@ void my_dequeue(int slot, RILChannelId cid)
 
 void my_enqueue(int request, void *buf, size_t buflen, BUF_FMTS bf, RequestInfo *pRI)
 {
-    // This vendor can wait for data attachment synchronously. Keep the HIDL
-    // thread available for SIM and registration queries during that wait.
-    if (request == RIL_REQUEST_ALLOW_DATA && buf && buflen == sizeof(int)) {
-        auto *pending = new DataAllowedRequest{pRI, *static_cast<int *>(buf)};
-        RIL_requestProxyTimedCallback(dispatchDataAllowed, pending, nullptr, pRI->cid);
-        if (bf != FMT_IGNORE) clearPendingBuffer(bf, buf, buflen);
-        return;
-    }
     ProxyReqInfo *p = NULL;
     RIL_SOCKET_ID socket_id = pRI->socket_id;
     RILChannelId proxyId = pRI->pCI->proxyId;
@@ -977,6 +956,7 @@ void my_enqueue(int request, void *buf, size_t buflen, BUF_FMTS bf, RequestInfo 
             // allocate and copy the whole buffer
             p->buf = calloc(1, buflen);
             memcpy(p->buf, buf, buflen);
+            if (bf == FMT_DATAPROF) free(buf);
         }
     }
     else
@@ -990,6 +970,7 @@ void my_enqueue(int request, void *buf, size_t buflen, BUF_FMTS bf, RequestInfo 
         dispatchVendorRequest(request, buf, buflen, pRI);
         if (bf != FMT_IGNORE) { // cleanup the memory if not FMT_IGNORE
             clearPendingBuffer(bf, buf, buflen);
+            if (bf == FMT_DATAPROF) free(buf);
         }
     }
 }

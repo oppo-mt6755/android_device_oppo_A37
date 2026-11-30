@@ -18,7 +18,8 @@ setup_vendor "$DEVICE" "$VENDOR" "$LINEAGE_ROOT"
 BOARDMK="$TMPDIR/BoardConfigVendor.mk"
 write_headers
 
-# Donor init files are retained for extraction; device init files are installed.
-awk '!/(^|:)vendor\/etc\/init\//' "$MY_DIR/proprietary-files.txt" > "$TMPDIR/build-files.txt"
+# Device init files are installed separately. The VT executable uses system_ext.
+awk '!/(^|:)vendor\/etc\/init\// && !/^vendor\/bin\/vtservice[|]/' \
+    "$MY_DIR/proprietary-files.txt" > "$TMPDIR/build-files.txt"
 write_makefiles "$TMPDIR/build-files.txt" true
 write_footers

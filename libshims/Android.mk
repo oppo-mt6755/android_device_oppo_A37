@@ -11,8 +11,16 @@ include $(BUILD_SHARED_LIBRARY)
 # Miscellaneous legacy C imports, following the Hermes libshims layout.
 include $(CLEAR_VARS)
 LOCAL_MODULE := mtkc
-LOCAL_SRC_FILES := misc/libc.cpp
+LOCAL_SRC_FILES := misc/libc.cpp misc/strdup16to8.c misc/strdup8to16.c audio/headset.cpp
 LOCAL_SHARED_LIBRARIES := libc
+LOCAL_PROPRIETARY_MODULE := true
+include $(BUILD_SHARED_LIBRARY)
+
+include $(CLEAR_VARS)
+LOCAL_MODULE := libshim_audio_params
+LOCAL_SRC_FILES := audio/parameters.cpp
+LOCAL_SHARED_LIBRARIES := libutils libxml2
+LOCAL_MULTILIB := both
 LOCAL_PROPRIETARY_MODULE := true
 include $(BUILD_SHARED_LIBRARY)
 
@@ -39,12 +47,27 @@ LOCAL_MULTILIB := both
 LOCAL_PROPRIETARY_MODULE := true
 include $(BUILD_SHARED_LIBRARY)
 
+include $(CLEAR_VARS)
+LOCAL_MODULE := libshim_region
+LOCAL_SRC_FILES := ui/region.cpp
+LOCAL_SHARED_LIBRARIES := libui libutils
+LOCAL_MULTILIB := both
+LOCAL_PROPRIETARY_MODULE := true
+include $(BUILD_SHARED_LIBRARY)
+
 # Camera imports forward to the current platform graphics implementation.
 include $(CLEAR_VARS)
 LOCAL_MODULE := mtkui
-LOCAL_SRC_FILES := ui/libui.cpp ui/atomic.c
-LOCAL_SHARED_LIBRARIES := libui libgui libsensor mtklog
-LOCAL_HEADER_LIBRARIES := libcutils_headers
+LOCAL_SRC_FILES := ui/libui.cpp ui/atomic.c ui/property_map.cpp ui/surface_mapper.cpp ui/camera_paths.cpp
+LOCAL_SHARED_LIBRARIES := libui libgui liblog libutils mtklog
+LOCAL_MULTILIB := 32
+LOCAL_PROPRIETARY_MODULE := true
+include $(BUILD_SHARED_LIBRARY)
+
+include $(CLEAR_VARS)
+LOCAL_MODULE := libshim_graphic_buffer
+LOCAL_SRC_FILES := ui/graphic_buffer_alloc.cpp
+LOCAL_SHARED_LIBRARIES := libui
 LOCAL_MULTILIB := 32
 LOCAL_PROPRIETARY_MODULE := true
 include $(BUILD_SHARED_LIBRARY)
@@ -74,10 +97,11 @@ include $(BUILD_SHARED_LIBRARY)
 
 include $(CLEAR_VARS)
 LOCAL_MODULE := libshim_ims_vt
-LOCAL_SRC_FILES := ims/vt_media.c ims/vt_skia.c ims/vt_stagefright.cpp ims/vt_ui.cpp
+LOCAL_SRC_FILES := ims/vt_audio.cpp ims/vt_media.c ims/vt_skia.c ims/vt_stagefright.cpp ims/vt_ui.cpp
 LOCAL_C_INCLUDES := frameworks/av/media/libstagefright/include
-LOCAL_SHARED_LIBRARIES := liblog libui libutils libstagefright libstagefright_foundation
-LOCAL_PROPRIETARY_MODULE := true
+LOCAL_SHARED_LIBRARIES := libaudioclient liblog libui libutils libstagefright libstagefright_foundation
+# NuMediaExtractor is a platform-only class on Android 16.
+LOCAL_SYSTEM_EXT_MODULE := true
 LOCAL_MULTILIB := 32
 include $(BUILD_SHARED_LIBRARY)
 
@@ -85,6 +109,14 @@ include $(CLEAR_VARS)
 LOCAL_MODULE := libmtk_ims_sockets
 LOCAL_SRC_FILES := ims/sockets.c
 LOCAL_SHARED_LIBRARIES := libc
+LOCAL_PROPRIETARY_MODULE := true
+LOCAL_MULTILIB := 32
+include $(BUILD_SHARED_LIBRARY)
+
+include $(CLEAR_VARS)
+LOCAL_MODULE := libmtk_ims_netd
+LOCAL_SRC_FILES := ims/netd.c
+LOCAL_SHARED_LIBRARIES := libandroid_net
 LOCAL_PROPRIETARY_MODULE := true
 LOCAL_MULTILIB := 32
 include $(BUILD_SHARED_LIBRARY)

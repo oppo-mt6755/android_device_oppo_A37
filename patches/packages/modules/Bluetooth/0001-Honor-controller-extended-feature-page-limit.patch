@@ -1,0 +1,17 @@
+diff --git a/system/gd/hci/controller_impl.cc b/system/gd/hci/controller_impl.cc
+index 69b2294..e443d09 100644
+--- a/system/gd/hci/controller_impl.cc
++++ b/system/gd/hci/controller_impl.cc
+@@ -384,8 +384,10 @@ struct ControllerImpl::impl {
+     }
+     bluetooth::metrics::LogMetricBluetoothLocalSupportedFeatures(
+             page_number, complete_view.GetExtendedLmpFeatures());
+-    // Query all extended features
+-    if (page_number < complete_view.GetMaximumPageNumber()) {
++    // Some controllers advertise extended pages that they cannot return.
++    const uint32_t maximum_page = os::GetSystemPropertyUint32(
++            "ro.bt.max_feature_page", complete_view.GetMaximumPageNumber());
++    if (page_number < complete_view.GetMaximumPageNumber() && page_number < maximum_page) {
+       page_number++;
+       hci_->EnqueueCommand(
+               ReadLocalExtendedFeaturesBuilder::Create(page_number),

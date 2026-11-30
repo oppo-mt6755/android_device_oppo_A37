@@ -1,8 +1,16 @@
 # A37 display and legacy USB gadget.
 ro.sf.lcd_density=320
 ro.opengles.version=196610
+ro.hardware.egl=mali
+# Keep the legacy Mali driver out of the zygote before it forks apps.
+ro.zygote.disable_gl_preload=true
+ro.surface_flinger.max_frame_buffer_acquired_buffers=3
+# The legacy composer uses GPU client composition. Start it early enough for 60 Hz.
+debug.sf.use_phase_offsets_as_durations=true
+debug.sf.late.sf.duration=22000000
 ro.sf.hwrotation=0
-debug.hwui.render_dirty_regions=false
+# Mali EGL lacks buffer age. Full redraws miss fewer deadlines than preserved swaps.
+debug.hwui.use_partial_updates=false
 qemu.hw.mainkeys=1
 persist.sys.usb.config=mtp,adb
 ro.sys.sdcardfs=true
@@ -14,8 +22,9 @@ ro.hardware.audio.usb=default
 audio.perfservice.bypass=1
 
 # The controller rejects extended feature page 2 despite advertising it.
-ro.bluetooth.max_feature_page=1
+ro.bt.max_feature_page=1
 ro.vendor.bluetooth.nvram_path=/data/nvram/APCFG/APRDEB/BT_Addr
+ro.vendor.bluetooth.h4_single_write=true
 
 # Android 8 MediaTek modem / RIL stack.
 rild.libpath=mtk-ril.so
@@ -37,6 +46,8 @@ ro.boot.opt_md1_support=12
 ro.boot.opt_md2_support=0
 ro.boot.opt_md5_support=0
 
+ro.audio.legacy_record_routing=true
+
 # Native MTK IMS plus the Oreo ImsService compatibility implementation.
 ro.mtk_ims_support=1
 ro.mtk_volte_support=1
@@ -44,14 +55,13 @@ persist.mtk_ims_support=1
 persist.mtk_volte_support=1
 persist.volte_enabled_by_hw=1
 
-# Legacy MTK codecs access the PQ service through the system Binder.
-persist.media.treble_omx=false
-# This pre-Treble gralloc uses the platform OMX codecs.
-debug.stagefright.ccodec=0
+# Keep Codec2 software codecs available alongside legacy MediaTek OMX.
+debug.stagefright.ccodec=1
 
 # Per-frame legacy camera traces can stall the preview pipeline.
 log.tag.mHalFDVT=W
 log.tag.MDP=W
 
-# The pre-FunctionFS gadget uses the synchronous USB transport.
-ro.adb.nonblocking_ffs=false
+# The MT6605 predates the Android proprietary NCI commands.
+ro.nfc.get_caps_supported=false
+ro.nfc.observe_mode_supported=false

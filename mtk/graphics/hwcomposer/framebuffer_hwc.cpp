@@ -6,11 +6,14 @@
  * framebuffer ABI; avoids the Lollipop-only GuiExt/BufferQueue interfaces.
  */
 #define LOG_TAG "MtkFramebufferHWC"
+#include <android-base/properties.h>
+#include <android-base/unique_fd.h>
 #include <hardware/fb.h>
 #include <hardware/gralloc.h>
 #include <hardware/hwcomposer.h>
 #include <log/log.h>
 #include <sync/sync.h>
+#include <ui/gralloc_extra.h>
 #include <errno.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -21,10 +24,15 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <array>
 #include <atomic>
 #include <new>
 #include <arm_neon.h>
 #include "disp_session.h"
+
+using android::base::unique_fd;
+
+constexpr size_t kDisplayInputs = 4;
 
 struct Composer {
     hwc_composer_device_1_t device{};
@@ -33,11 +41,16 @@ struct Composer {
     int fbFd = -1;
     int displayFd = -1;
     int vsyncFd = -1;
+    std::array<unique_fd, kDisplayInputs> scanoutFences;
     disp_session_config session{};
     bool loggedDirect = false;
-    bool loggedVsync = false;
     unsigned directFrames = 0;
     int64_t directNs = 0;
+    bool overlaysFailed = false;
+    bool loggedOverlay = false;
+    bool loggedAllHardware = false;
+    bool loggedUnderlay = false;
+    bool loggedVsync = false;
     fb_var_screeninfo var{};
     fb_fix_screeninfo fix{};
     uint8_t* memory = nullptr;
@@ -93,7 +106,7 @@ static void* vsyncThread(void* data) {
         int64_t timestamp = 0;
         if (self->vsyncFd >= 0 && self->vsyncEnabled.load() && self->screenOn.load()) {
             disp_session_vsync_config event{};
-            event.session_id = self->session.session_id;
+            event.session_id = MAKE_DISP_SESSION(DISP_SESSION_PRIMARY, 0);
             if (!ioctl(self->vsyncFd, DISP_IOCTL_WAIT_FOR_VSYNC, &event)) {
                 const int64_t now = monotonicNs();
                 const int64_t hardwareTimestamp = static_cast<int64_t>(event.vsync_ts);
@@ -121,7 +134,108 @@ static void* vsyncThread(void* data) {
     return nullptr;
 }
 
-static int prepare(hwc_composer_device_1_t*, size_t count, hwc_display_contents_1_t** displays) {
+struct ScanoutLayer {
+    int ionFd = -1;
+    disp_input_config config{};
+};
+
+static DISP_FORMAT scanoutFormat(int format, bool premultiplied) {
+    switch (format) {
+        case HAL_PIXEL_FORMAT_RGBA_8888:
+            return premultiplied ? DISP_FORMAT_PRGBA8888 : DISP_FORMAT_RGBA8888;
+        case HAL_PIXEL_FORMAT_BGRA_8888:
+            return premultiplied ? DISP_FORMAT_PBGRA8888 : DISP_FORMAT_BGRA8888;
+        case HAL_PIXEL_FORMAT_RGBX_8888:
+            return DISP_FORMAT_RGBX8888;
+        default:
+            return DISP_FORMAT_UNKNOWN;
+    }
+}
+
+static bool overlayLayer(const Composer* self, const hwc_layer_1_t& layer, ScanoutLayer* output) {
+    // HWC 1.1 has no plane alpha. The HWC2 adapter sets HWC_SKIP_LAYER
+    // if a layer needs it or the display needs a color transform.
+    if (!layer.handle || (layer.flags & HWC_SKIP_LAYER) || layer.transform ||
+            (layer.blending != HWC_BLENDING_NONE &&
+            layer.blending != HWC_BLENDING_PREMULT) || layer.visibleRegionScreen.numRects != 1) {
+        return false;
+    }
+
+    const auto& source = layer.sourceCropi;
+    const auto& target = layer.displayFrame;
+    const auto& visible = layer.visibleRegionScreen.rects[0];
+    if (source.left < 0 || source.top < 0 || source.left >= source.right ||
+            source.top >= source.bottom || target.left < 0 || target.top < 0 ||
+            target.right > static_cast<int>(self->fb->width) ||
+            target.bottom > static_cast<int>(self->fb->height) ||
+            target.left != visible.left || target.top != visible.top ||
+            target.right != visible.right || target.bottom != visible.bottom ||
+            source.right - source.left != target.right - target.left ||
+            source.bottom - source.top != target.bottom - target.top) {
+        return false;
+    }
+
+    int width = 0, height = 0, stride = 0, format = 0, usage = 0;
+    if (self->query(layer.handle, GRALLOC_EXTRA_GET_WIDTH, &width) ||
+            self->query(layer.handle, GRALLOC_EXTRA_GET_HEIGHT, &height) ||
+            self->query(layer.handle, GRALLOC_EXTRA_GET_STRIDE, &stride) ||
+            self->query(layer.handle, GRALLOC_EXTRA_GET_FORMAT, &format) ||
+            self->query(layer.handle, GRALLOC_EXTRA_GET_USAGE, &usage) ||
+            self->query(layer.handle, GRALLOC_EXTRA_GET_ION_FD, &output->ionFd) ||
+            (usage & GRALLOC_USAGE_PROTECTED) || output->ionFd < 0 ||
+            source.right > width || source.bottom > height || stride < width || stride > 4095) {
+        return false;
+    }
+    const bool premultiplied = layer.blending == HWC_BLENDING_PREMULT &&
+            format != HAL_PIXEL_FORMAT_RGBX_8888;
+    auto& config = output->config;
+    config.src_fmt = scanoutFormat(format, premultiplied);
+    if (config.src_fmt == DISP_FORMAT_UNKNOWN) return false;
+    config.src_pitch = stride;
+    config.src_offset_x = source.left;
+    config.src_offset_y = source.top;
+    config.src_width = config.tgt_width = source.right - source.left;
+    config.src_height = config.tgt_height = source.bottom - source.top;
+    config.tgt_offset_x = target.left;
+    config.tgt_offset_y = target.top;
+    config.alpha_enable = config.sur_aen = premultiplied;
+    config.alpha = 255;
+    config.src_alpha = DISP_ALPHA_ONE;
+    config.dst_alpha = premultiplied ? DISP_ALPHA_SRC_INVERT : DISP_ALPHA_ONE;
+    return true;
+}
+
+static void chooseOverlays(const Composer* self, hwc_display_contents_1_t* display) {
+    // HWC1 receives one client target. Its layers must form a single band
+    // in Z order so that it can be blended between hardware inputs.
+    size_t firstClient = 0;
+    size_t endClient = display->numHwLayers - 1;
+    size_t promoted = 0;
+    ScanoutLayer scanout;
+    while (endClient > 0 && promoted < kDisplayInputs &&
+            overlayLayer(self, display->hwLayers[endClient - 1], &scanout)) {
+        --endClient;
+        ++promoted;
+    }
+    if (endClient > 0) {
+        // Reserve one input for the client target and prioritize upper layers.
+        if (promoted == kDisplayInputs) {
+            ++endClient;
+            --promoted;
+        }
+        while (firstClient < endClient && promoted < kDisplayInputs - 1 &&
+                overlayLayer(self, display->hwLayers[firstClient], &scanout)) {
+            ++firstClient;
+            ++promoted;
+        }
+    }
+    for (size_t i = 0; i + 1 < display->numHwLayers; ++i) {
+        if (i < firstClient || i >= endClient) display->hwLayers[i].compositionType = HWC_OVERLAY;
+    }
+}
+
+static int prepare(hwc_composer_device_1_t* device, size_t count, hwc_display_contents_1_t** displays) {
+    auto* self = context(device);
     for (size_t d = 0; displays && d < count; ++d) {
         auto* display = displays[d];
         if (!display) continue;
@@ -129,6 +243,13 @@ static int prepare(hwc_composer_device_1_t*, size_t count, hwc_display_contents_
             auto& layer = display->hwLayers[i];
             if (layer.compositionType != HWC_FRAMEBUFFER_TARGET) layer.compositionType = HWC_FRAMEBUFFER;
         }
+        if (d != HWC_DISPLAY_PRIMARY || self->displayFd < 0 || self->overlaysFailed ||
+                display->numHwLayers < 2 ||
+                !android::base::GetBoolProperty("sys.boot_completed", false) ||
+                !android::base::GetBoolProperty("debug.vendor.hwc.mtk_overlay", false)) {
+            continue;
+        }
+        chooseOverlays(self, display);
     }
     return 0;
 }
@@ -138,49 +259,53 @@ static int prepare(hwc_composer_device_1_t*, size_t count, hwc_display_contents_
 // framebuffer pan operation. Never interpret the private native-handle layout.
 // Query IDs 10/11/12/15 are the public MTK gralloc_extra width/height/stride/format
 // ABI, documented in hwcomposer/README.md.
-static int postDirect(Composer* self, buffer_handle_t buffer, int width, int height,
-        int stride, int format, int* releaseFence) {
-    int ionFd = -1;
-    if (self->query(buffer, 1, &ionFd) || ionFd < 0) return -EINVAL;
-    disp_buffer_info input{};
-    input.session_id = self->session.session_id;
-    input.layer_id = 0;
-    input.layer_en = 1;
-    input.ion_fd = ionFd;
-    input.fence_fd = -1;
+static int postDirect(Composer* self, const ScanoutLayer* layers, size_t layerCount,
+        int* const* releaseFences, int* hardwareRetireFence = nullptr) {
     const int64_t start = monotonicNs();
-    if (ioctl(self->displayFd, DISP_IOCTL_PREPARE_INPUT_BUFFER, &input) < 0)
-        return -errno;
-    if (input.fence_fd < 0 || !input.index) return -EIO;
     disp_frame_cfg_t frame{};
     frame.setter = frame.user = SESSION_USER_HWC;
     frame.session_id = self->session.session_id;
     frame.mode = DISP_SESSION_DIRECT_LINK_MODE;
     frame.present_fence_idx = static_cast<unsigned>(-1);
-    frame.input_layer_num = 4;
-    frame.overlap_layer_num = 1;
+    frame.input_layer_num = kDisplayInputs;
+    frame.overlap_layer_num = layerCount;
     for (unsigned i = 0; i < frame.input_layer_num; ++i) frame.input_cfg[i].layer_id = i;
-    auto& layer = frame.input_cfg[0];
-    layer.layer_enable = 1;
-    layer.buffer_source = DISP_BUFFER_ION;
-    layer.src_fmt = format == HAL_PIXEL_FORMAT_BGRA_8888 ? DISP_FORMAT_BGRA8888 :
-            format == HAL_PIXEL_FORMAT_RGBX_8888 ? DISP_FORMAT_RGBX8888 : DISP_FORMAT_RGBA8888;
-    layer.src_pitch = stride;
-    layer.src_width = layer.tgt_width = width;
-    layer.src_height = layer.tgt_height = height;
-    layer.next_buff_idx = input.index;
-    layer.alpha = 255;
-    if (ioctl(self->displayFd, DISP_IOCTL_FRAME_CONFIG, &frame) < 0) {
-        const int error = -errno;
-        close(input.fence_fd);
-        return error;
+    std::array<unique_fd, kDisplayInputs> fences, retainedFences;
+    for (size_t i = 0; i < layerCount; ++i) {
+        disp_buffer_info input{};
+        input.session_id = frame.session_id;
+        input.layer_id = i;
+        input.layer_en = 1;
+        input.ion_fd = layers[i].ionFd;
+        input.fence_fd = -1;
+        if (ioctl(self->displayFd, DISP_IOCTL_PREPARE_INPUT_BUFFER, &input) < 0) return -errno;
+        fences[i].reset(input.fence_fd);
+        if (!fences[i].ok() || !input.index) return -EIO;
+        retainedFences[i].reset(dup(fences[i].get()));
+        if (!retainedFences[i].ok()) return -errno;
+        auto& config = frame.input_cfg[i];
+        config = layers[i].config;
+        config.layer_id = i;
+        config.layer_enable = 1;
+        config.buffer_source = DISP_BUFFER_ION;
+        config.next_buff_idx = input.index;
     }
+    unique_fd retireFence;
+    if (hardwareRetireFence) {
+        retireFence.reset(dup(fences[0].get()));
+        if (!retireFence.ok()) return -errno;
+    }
+    if (ioctl(self->displayFd, DISP_IOCTL_FRAME_CONFIG, &frame) < 0) return -errno;
     // This is a HWC1 retire fence: it signals when this target is replaced.
     // HWC2On1Adapter defers it by one frame for HWC2 present-fence semantics.
-    *releaseFence = input.fence_fd;
+    self->scanoutFences = std::move(retainedFences);
+    for (size_t i = 0; i < layerCount; ++i) *releaseFences[i] = fences[i].release();
+    if (hardwareRetireFence) *hardwareRetireFence = retireFence.release();
+    const auto& target = frame.input_cfg[0];
     if (!self->loggedDirect) {
-        ALOGI("direct ION scanout: %dx%d stride=%d format=%d session=%x index=%u",
-                width, height, stride, format, frame.session_id, input.index);
+        ALOGI("direct ION scanout: %ux%u stride=%u format=%d session=%x index=%u",
+                target.src_width, target.src_height, target.src_pitch, target.src_fmt,
+                frame.session_id, target.next_buff_idx);
         self->loggedDirect = true;
     }
     self->directNs += monotonicNs() - start;
@@ -192,7 +317,77 @@ static int postDirect(Composer* self, buffer_handle_t buffer, int width, int hei
     return 0;
 }
 
-static int postTarget(Composer* self, buffer_handle_t buffer, int* releaseFence) {
+static bool switchToFramebuffer(Composer* self, int error) {
+    ALOGW("direct scanout failed (%d), switching to framebuffer", error);
+    // Stop scanout before reusing its ION target. The MTK suspend path signals
+    // the outstanding input fences once it has stopped reading the buffers.
+    if (self->scanoutFences[0].ok()) {
+        const int stopped = ioctl(self->fbFd, FBIOBLANK, FB_BLANK_POWERDOWN);
+        int drained = stopped == 0 ? 0 : -1;
+        if (stopped == 0) {
+            for (const auto& fence : self->scanoutFences) {
+                if (fence.ok() && sync_wait(fence.get(), 100) < 0) drained = -1;
+            }
+        }
+        const int resumed = ioctl(self->fbFd, FBIOBLANK, FB_BLANK_UNBLANK);
+        if (stopped != 0 || drained != 0 || resumed != 0) {
+            ALOGE("could not drain direct scanout: stop=%d fence=%d resume=%d",
+                    stopped, drained, resumed);
+            return false;
+        }
+        for (auto& fence : self->scanoutFences) fence.reset();
+    }
+    close(self->displayFd);
+    self->displayFd = -1;
+    return true;
+}
+
+static int postDisplay(Composer* self, hwc_display_contents_1_t* display,
+        hwc_layer_1_t* target, bool hasClientLayers, size_t overlayCount) {
+    std::array<ScanoutLayer, kDisplayInputs> layers;
+    std::array<int*, kDisplayInputs> releaseFences{};
+    if (self->displayFd < 0 || overlayCount + hasClientLayers > layers.size() ||
+            (hasClientLayers && (!target || !target->handle))) {
+        return -EINVAL;
+    }
+
+    size_t next = 0;
+    bool insertedTarget = false;
+    bool underlay = false;
+    for (size_t i = 0; i + 1 < display->numHwLayers; ++i) {
+        auto& layer = display->hwLayers[i];
+        if (layer.compositionType == HWC_OVERLAY) {
+            if (!overlayLayer(self, layer, &layers[next])) return -EINVAL;
+            releaseFences[next++] = &layer.releaseFenceFd;
+        } else if (!insertedTarget) {
+            auto clientTarget = *target;
+            underlay = next != 0;
+            clientTarget.blending = underlay ? HWC_BLENDING_PREMULT : HWC_BLENDING_NONE;
+            if (!overlayLayer(self, clientTarget, &layers[next]) ||
+                    (underlay && !layers[next].config.alpha_enable)) {
+                return -EINVAL;
+            }
+            releaseFences[next++] = &display->retireFenceFd;
+            insertedTarget = true;
+        }
+    }
+    const int error = postDirect(self, layers.data(), next, releaseFences.data(),
+            hasClientLayers ? nullptr : &display->retireFenceFd);
+    if (error) return error;
+    if (!hasClientLayers && !self->loggedAllHardware) {
+        ALOGI("OVL-only scanout with %zu hardware layers", overlayCount);
+        self->loggedAllHardware = true;
+    } else if (underlay && !self->loggedUnderlay) {
+        ALOGI("OVL scanout with a blended client target above hardware layers");
+        self->loggedUnderlay = true;
+    } else if (hasClientLayers && !self->loggedOverlay) {
+        ALOGI("OVL scanout with %zu hardware layers and a client target", overlayCount);
+        self->loggedOverlay = true;
+    }
+    return 0;
+}
+
+static int postTarget(Composer* self, buffer_handle_t buffer, int* retireFence) {
     int width = 0, height = 0, stride = 0, format = 0;
     if (self->query(buffer, 10, &width) || self->query(buffer, 11, &height) ||
             self->query(buffer, 12, &stride) || self->query(buffer, 15, &format)) return -EINVAL;
@@ -201,11 +396,16 @@ static int postTarget(Composer* self, buffer_handle_t buffer, int* releaseFence)
     if (format != HAL_PIXEL_FORMAT_RGBA_8888 && format != HAL_PIXEL_FORMAT_RGBX_8888 &&
             format != HAL_PIXEL_FORMAT_BGRA_8888) return -ENOTSUP;
     if (self->displayFd >= 0) {
-        int directError = postDirect(self, buffer, width, height, stride, format, releaseFence);
-        if (!directError) return 0;
-        ALOGE("direct scanout failed: %d; using framebuffer copies", directError);
-        close(self->displayFd);
-        self->displayFd = -1;
+        ScanoutLayer target;
+        target.config.src_fmt = scanoutFormat(format, false);
+        target.config.src_pitch = stride;
+        target.config.src_width = target.config.tgt_width = width;
+        target.config.src_height = target.config.tgt_height = height;
+        target.config.alpha = 255;
+        int* releaseFences[] = {retireFence};
+        const int error = self->query(buffer, GRALLOC_EXTRA_GET_ION_FD, &target.ionFd) ||
+                target.ionFd < 0 ? -EINVAL : postDirect(self, &target, 1, releaseFences);
+        if (!error || !switchToFramebuffer(self, error)) return error;
     }
     void* mapped = nullptr;
     const int64_t start = monotonicNs();
@@ -246,7 +446,7 @@ static int postTarget(Composer* self, buffer_handle_t buffer, int* releaseFence)
     self->var.yoffset = page * self->var.yres;
     if (!self->fbModeReady) {
         // Preserve LK's channel order until a complete replacement frame is in
-        // this page. Direct ION scanout does not need a fbdev mode change.
+        // this page.
         self->var.red = {0, 8, 0};
         self->var.green = {8, 8, 0};
         self->var.blue = {16, 8, 0};
@@ -282,25 +482,53 @@ static int present(hwc_composer_device_1_t* device, size_t count,
         auto* display = displays[d];
         if (!display) continue;
         display->retireFenceFd = -1;
+        hwc_layer_1_t* target = nullptr;
+        size_t overlayCount = 0;
+        bool hasClientLayers = false;
+        int frameError = 0;
+        const bool enabled = d == HWC_DISPLAY_PRIMARY && self->screenOn.load();
+        const int64_t waitStart = monotonicNs();
         for (size_t i = 0; i < display->numHwLayers; ++i) {
             auto& layer = display->hwLayers[i];
             layer.releaseFenceFd = -1;
-            int waitResult = 0;
-            const int64_t waitStart = monotonicNs();
+            if (enabled && layer.compositionType == HWC_FRAMEBUFFER) hasClientLayers = true;
+            const bool postClientTarget = enabled &&
+                    layer.compositionType == HWC_FRAMEBUFFER_TARGET && layer.handle &&
+                    (hasClientLayers || !overlayCount);
+            const bool postOverlay = enabled && layer.compositionType == HWC_OVERLAY;
+            if (postClientTarget) target = &layer;
+            if (postOverlay) ++overlayCount;
             if (layer.acquireFenceFd >= 0) {
-                waitResult = sync_wait(layer.acquireFenceFd, 3000);
-                if (waitResult < 0 && result == 0) result = -errno;
+                const int timeout = self->displayFd >= 0 ? 250 : 3000;
+                if ((postClientTarget || postOverlay) && sync_wait(layer.acquireFenceFd, timeout) < 0) {
+                    frameError = -errno;
+                    if (postClientTarget && !overlayCount && frameError == -ETIME &&
+                            self->displayFd >= 0 &&
+                            switchToFramebuffer(self, frameError) &&
+                            sync_wait(layer.acquireFenceFd, 250) == 0) {
+                        frameError = 0;
+                    }
+                }
                 close(layer.acquireFenceFd);
                 layer.acquireFenceFd = -1;
             }
-            if (d == HWC_DISPLAY_PRIMARY && waitResult == 0 && self->screenOn.load() &&
-                    layer.compositionType == HWC_FRAMEBUFFER_TARGET && layer.handle) {
-                self->profileNs[4] += monotonicNs() - waitStart;
-                int error = postTarget(self, layer.handle, &display->retireFenceFd);
-                if (display->retireFenceFd >= 0) layer.releaseFenceFd = dup(display->retireFenceFd);
-                if (error && result == 0) result = error;
-            }
         }
+        if (overlayCount) {
+            if (!frameError) {
+                frameError = postDisplay(self, display, target, hasClientLayers, overlayCount);
+            }
+            if (frameError) {
+                // The current client target omits the promoted layers. Ask
+                // SurfaceFlinger for a new, fully composited frame.
+                self->overlaysFailed = true;
+                const auto* callbacks = self->callbacks.load();
+                if (callbacks && callbacks->invalidate) callbacks->invalidate(callbacks);
+            }
+        } else if (target && !frameError) {
+            self->profileNs[4] += monotonicNs() - waitStart;
+            frameError = postTarget(self, target->handle, &display->retireFenceFd);
+        }
+        if (frameError && !result) result = frameError;
     }
     if (result) ALOGE("framebuffer present failed: %d", result);
     return result;
@@ -413,7 +641,7 @@ static int openDevice(const hw_module_t* module, const char* name, hw_device_t**
     // Stock gralloc supplies a 32-bit framebuffer. Keep its inherited mode
     // while the LK splash is visible; changing RGB/BGR here recolors the splash
     // before bootanimation has produced a replacement. Configure only when the
-    // copy fallback submits its first complete frame.
+    // composer submits its first complete frame.
     if (self->var.bits_per_pixel != 32) goto framebuffer_error;
     self->var.xoffset = self->var.yoffset = 0;
     self->memorySize = self->fix.smem_len;
@@ -430,6 +658,7 @@ static int openDevice(const hw_module_t* module, const char* name, hw_device_t**
     self->memory = static_cast<uint8_t*>(mmap(nullptr, self->memorySize,
             PROT_READ | PROT_WRITE, MAP_SHARED, self->fbFd, 0));
     if (self->memory == MAP_FAILED) { self->memory = nullptr; goto framebuffer_error; }
+    self->vsyncFd = open("/dev/mtk_disp_mgr", O_RDWR | O_CLOEXEC);
     self->displayFd = open("/dev/mtk_disp_mgr", O_RDWR | O_CLOEXEC);
     if (self->displayFd >= 0) {
         self->session.type = DISP_SESSION_PRIMARY;
@@ -441,8 +670,6 @@ static int openDevice(const hw_module_t* module, const char* name, hw_device_t**
             close(self->displayFd);
             self->displayFd = -1;
         }
-        if (self->displayFd >= 0)
-            self->vsyncFd = open("/dev/mtk_disp_mgr", O_RDWR | O_CLOEXEC);
     }
     if (self->fb->fps > 1 && self->fb->fps < 240) self->period = 1000000000LL / self->fb->fps;
     hwc.common.tag = HARDWARE_DEVICE_TAG;

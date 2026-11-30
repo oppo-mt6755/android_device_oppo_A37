@@ -1,0 +1,29 @@
+diff --git a/src/com/android/settings/connecteddevice/NfcAndPaymentFragmentController.java b/src/com/android/settings/connecteddevice/NfcAndPaymentFragmentController.java
+index 02bd993..6df5304 100644
+--- a/src/com/android/settings/connecteddevice/NfcAndPaymentFragmentController.java
++++ b/src/com/android/settings/connecteddevice/NfcAndPaymentFragmentController.java
+@@ -78,9 +78,7 @@ public class NfcAndPaymentFragmentController extends BasePreferenceController
+ 
+     @Override
+     public int getAvailabilityStatus() {
+-        if (!mPackageManager.hasSystemFeature(PackageManager.FEATURE_NFC)
+-                || !mPackageManager.hasSystemFeature(
+-                PackageManager.FEATURE_NFC_HOST_CARD_EMULATION)) {
++        if (!mPackageManager.hasSystemFeature(PackageManager.FEATURE_NFC)) {
+             return UNSUPPORTED_ON_DEVICE;
+         }
+         return AVAILABLE;
+diff --git a/src/com/android/settings/connecteddevice/NfcAndPaymentScreen.kt b/src/com/android/settings/connecteddevice/NfcAndPaymentScreen.kt
+index 16ed18d..e086a14 100644
+--- a/src/com/android/settings/connecteddevice/NfcAndPaymentScreen.kt
++++ b/src/com/android/settings/connecteddevice/NfcAndPaymentScreen.kt
+@@ -84,8 +84,7 @@ open class NfcAndPaymentScreen :
+     }
+ 
+     override fun isAvailable(context: Context): Boolean =
+-        context.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC) &&
+-            context.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION)
++        context.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC)
+ 
+     companion object {
+         const val KEY = "nfc_and_payment_settings"

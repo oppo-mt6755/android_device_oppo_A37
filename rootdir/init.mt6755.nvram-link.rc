@@ -1,0 +1,3 @@
+on post-fs-data
+    symlink /nvdata /data/nvram
+    restorecon /data/nvram

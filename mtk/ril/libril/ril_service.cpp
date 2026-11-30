@@ -53,6 +53,10 @@
 #include <android/hardware/radio/1.0/IRadioResponse.h>
 #include <android/hardware/radio/1.0/IRadioIndication.h>
 #include <android/hardware/radio/1.0/types.h>
+#include <android/hardware/radio/1.4/IRadio.h>
+#include <android/hardware/radio/1.4/IRadioResponse.h>
+#include <android/hardware/radio/1.4/IRadioIndication.h>
+#include "radio_compat.h"
 
 #include <android/hardware/radio/deprecated/1.0/IOemHook.h>
 
@@ -63,7 +67,9 @@
 #include <hidl/HidlTransportSupport.h>
 #include <utils/SystemClock.h>
 #include <inttypes.h>
+#include <algorithm>
 #include <atomic>
+#include <string_view>
 #include <cutils/properties.h>
 
 #define INVALID_HEX_CHAR 16
@@ -74,6 +80,10 @@ using ::android::hardware::configureRpcThreadpool;
 using ::android::hardware::joinRpcThreadpool;
 using ::android::hardware::Return;
 using ::android::hardware::hidl_string;
+using ::android::hardware::hidl_bitfield;
+namespace V1_1 = ::android::hardware::radio::V1_1;
+namespace V1_2 = ::android::hardware::radio::V1_2;
+namespace V1_4 = ::android::hardware::radio::V1_4;
 using ::android::hardware::hidl_vec;
 using ::android::hardware::hidl_array;
 //using ::android::hardware::radio::V1_1::NetworkScanRequest;
@@ -139,10 +149,69 @@ void convertRilDataCallListToHal(void *response, size_t responseLen,
 
 void convertRilCellInfoListToHal(void *response, size_t responseLen, hidl_vec<CellInfo>& records);
 
-struct RadioImpl : public ::android::hardware::radio::V1_0::IRadio {
+struct RadioImpl : public V1_4::IRadio {
     int32_t mSlotId;
     sp<IRadioResponse> mRadioResponse;
     sp<IRadioIndication> mRadioIndication;
+    sp<V1_4::IRadioResponse> mRadioResponse_1_4;
+    sp<V1_4::IRadioIndication> mRadioIndication_1_4;
+
+    Return<void> setCarrierInfoForImsiEncryption(int32_t serial,
+            const V1_1::ImsiEncryptionInfo& info) override;
+    Return<void> setSimCardPower_1_1(int32_t serial, V1_1::CardPowerState state) override;
+    Return<void> startNetworkScan(int32_t serial,
+            const V1_1::NetworkScanRequest& request) override;
+    Return<void> stopNetworkScan(int32_t serial) override;
+    Return<void> startKeepalive(int32_t serial, const V1_1::KeepaliveRequest& request) override;
+    Return<void> stopKeepalive(int32_t serial, int32_t sessionHandle) override;
+    Return<void> startNetworkScan_1_2(int32_t serial,
+            const V1_2::NetworkScanRequest& request) override;
+    Return<void> setIndicationFilter_1_2(int32_t serial,
+            hidl_bitfield<V1_2::IndicationFilter> filter) override;
+    Return<void> setSignalStrengthReportingCriteria(int32_t serial, int32_t hysteresisMs,
+            int32_t hysteresisDb, const hidl_vec<int32_t>& thresholdsDbm,
+            V1_2::AccessNetwork accessNetwork) override;
+    Return<void> setLinkCapacityReportingCriteria(int32_t serial, int32_t hysteresisMs,
+            int32_t hysteresisDlKbps, int32_t hysteresisUlKbps,
+            const hidl_vec<int32_t>& thresholdsDownlinkKbps,
+            const hidl_vec<int32_t>& thresholdsUplinkKbps,
+            V1_2::AccessNetwork accessNetwork) override;
+    Return<void> setupDataCall_1_2(int32_t serial, V1_2::AccessNetwork accessNetwork,
+            const DataProfileInfo& profile, bool modemCognitive, bool roamingAllowed,
+            bool isRoaming, V1_2::DataRequestReason reason, const hidl_vec<hidl_string>& addresses,
+            const hidl_vec<hidl_string>& dnses) override;
+    Return<void> deactivateDataCall_1_2(int32_t serial, int32_t cid,
+            V1_2::DataRequestReason reason) override;
+    Return<void> setSystemSelectionChannels(int32_t serial, bool specifyChannels,
+            const hidl_vec<V1_1::RadioAccessSpecifier>& specifiers) override;
+    Return<void> enableModem(int32_t serial, bool on) override;
+    Return<void> getModemStackStatus(int32_t serial) override;
+    Return<void> setupDataCall_1_4(int32_t serial, V1_4::AccessNetwork accessNetwork,
+            const V1_4::DataProfileInfo& profile, bool roamingAllowed,
+            V1_2::DataRequestReason reason, const hidl_vec<hidl_string>& addresses,
+            const hidl_vec<hidl_string>& dnses) override;
+    Return<void> setInitialAttachApn_1_4(int32_t serial,
+            const V1_4::DataProfileInfo& profile) override;
+    Return<void> setDataProfile_1_4(int32_t serial,
+            const hidl_vec<V1_4::DataProfileInfo>& profiles) override;
+    Return<void> emergencyDial(int32_t serial, const Dial& dialInfo,
+            hidl_bitfield<V1_4::EmergencyServiceCategory> categories,
+            const hidl_vec<hidl_string>& urns, V1_4::EmergencyCallRouting routing,
+            bool hasKnownUserIntentEmergency, bool isTesting) override;
+    Return<void> startNetworkScan_1_4(int32_t serial,
+            const V1_2::NetworkScanRequest& request) override;
+    Return<void> getPreferredNetworkTypeBitmap(int32_t serial) override;
+    Return<void> setPreferredNetworkTypeBitmap(int32_t serial,
+            hidl_bitfield<V1_4::RadioAccessFamily> bitmap) override;
+    Return<void> setAllowedCarriers_1_4(int32_t serial,
+            const V1_4::CarrierRestrictionsWithPriority& carriers,
+            V1_4::SimLockMultiSimPolicy multiSimPolicy) override;
+    Return<void> getAllowedCarriers_1_4(int32_t serial) override;
+    Return<void> getSignalStrength_1_4(int32_t serial) override;
+
+    template <typename Method, typename... Args>
+    Return<void> respond(int32_t serial, RadioError error, Method method, const Args&... args);
+    Return<void> dispatchDial(int32_t serial, const Dial& dialInfo, int request);
 
     Return<void> setResponseFunctions(
             const ::android::sp<IRadioResponse>& radioResponse,
@@ -274,8 +343,6 @@ struct RadioImpl : public ::android::hardware::radio::V1_0::IRadio {
     Return<void> getAvailableNetworks(int32_t serial);
 
 //    Return<void> startNetworkScan(int32_t serial, const NetworkScanRequest& request);
-
-    Return<void> stopNetworkScan(int32_t serial);
 
     Return<void> startDtmf(int32_t serial,
             const ::android::hardware::hidl_string& s);
@@ -813,6 +880,8 @@ void checkReturnStatus(int32_t slotId, Return<void>& ret, bool isRadioService) {
             if (isRadioService) {
                 radioService[slotId]->mRadioResponse = NULL;
                 radioService[slotId]->mRadioIndication = NULL;
+                radioService[slotId]->mRadioResponse_1_4 = nullptr;
+                radioService[slotId]->mRadioIndication_1_4 = nullptr;
             } else {
                 oemHookService[slotId]->mOemHookResponse = NULL;
                 oemHookService[slotId]->mOemHookIndication = NULL;
@@ -842,12 +911,17 @@ Return<void> RadioImpl::setResponseFunctions(
         const ::android::sp<IRadioIndication>& radioIndicationParam) {
     RLOGD("setResponseFunctions");
 
+    auto response14 = V1_4::IRadioResponse::castFrom(radioResponseParam).withDefault(nullptr);
+    auto indication14 = V1_4::IRadioIndication::castFrom(radioIndicationParam).withDefault(nullptr);
+
     pthread_rwlock_t *radioServiceRwlockPtr = radio::getRadioServiceRwlock(mSlotId);
     int ret = pthread_rwlock_wrlock(radioServiceRwlockPtr);
     assert(ret == 0);
 
     mRadioResponse = radioResponseParam;
     mRadioIndication = radioIndicationParam;
+    mRadioResponse_1_4 = std::move(response14);
+    mRadioIndication_1_4 = std::move(indication14);
     mCounterRadio[mSlotId]++;
 
     ret = pthread_rwlock_unlock(radioServiceRwlockPtr);
@@ -856,6 +930,164 @@ Return<void> RadioImpl::setResponseFunctions(
     // client is connected. Send initial indications.
     android::onNewCommandConnect((RIL_SOCKET_ID) mSlotId);
 
+    return Void();
+}
+
+template <typename Method, typename... Args>
+Return<void> RadioImpl::respond(int32_t serial, RadioError error, Method method,
+                               const Args&... args) {
+    pthread_rwlock_t* lock = radio::getRadioServiceRwlock(mSlotId);
+    pthread_rwlock_rdlock(lock);
+    if (mRadioResponse_1_4 != nullptr) {
+        RadioResponseInfo info{RadioResponseType::SOLICITED, serial, error};
+        auto status = ((*mRadioResponse_1_4).*method)(info, args...);
+        checkReturnStatus(status);
+    }
+    pthread_rwlock_unlock(lock);
+    return Void();
+}
+
+constexpr auto kUnsupported = RadioError::REQUEST_NOT_SUPPORTED;
+using RadioResponse14 = V1_4::IRadioResponse;
+
+Return<void> RadioImpl::setCarrierInfoForImsiEncryption(int32_t serial,
+        const V1_1::ImsiEncryptionInfo&) {
+    return respond(serial, kUnsupported, &RadioResponse14::setCarrierInfoForImsiEncryptionResponse);
+}
+
+Return<void> RadioImpl::setSimCardPower_1_1(int32_t serial, V1_1::CardPowerState) {
+    return respond(serial, kUnsupported, &RadioResponse14::setSimCardPowerResponse_1_1);
+}
+
+Return<void> RadioImpl::startNetworkScan(int32_t serial, const V1_1::NetworkScanRequest&) {
+    return respond(serial, kUnsupported, &RadioResponse14::startNetworkScanResponse);
+}
+
+Return<void> RadioImpl::stopNetworkScan(int32_t serial) {
+    return respond(serial, kUnsupported, &RadioResponse14::stopNetworkScanResponse);
+}
+
+Return<void> RadioImpl::startKeepalive(int32_t serial, const V1_1::KeepaliveRequest&) {
+    return respond(serial, kUnsupported, &RadioResponse14::startKeepaliveResponse,
+                   V1_1::KeepaliveStatus{});
+}
+
+Return<void> RadioImpl::stopKeepalive(int32_t serial, int32_t) {
+    return respond(serial, kUnsupported, &RadioResponse14::stopKeepaliveResponse);
+}
+
+Return<void> RadioImpl::startNetworkScan_1_2(int32_t serial, const V1_2::NetworkScanRequest&) {
+    return respond(serial, kUnsupported, &RadioResponse14::startNetworkScanResponse);
+}
+
+Return<void> RadioImpl::setIndicationFilter_1_2(int32_t serial,
+        hidl_bitfield<V1_2::IndicationFilter> filter) {
+    constexpr uint32_t legacy = static_cast<uint32_t>(IndicationFilter::ALL);
+    return setIndicationFilter(serial, static_cast<int32_t>(filter & legacy));
+}
+
+Return<void> RadioImpl::setSignalStrengthReportingCriteria(int32_t serial, int32_t, int32_t,
+        const hidl_vec<int32_t>&, V1_2::AccessNetwork) {
+    return respond(serial, kUnsupported, &RadioResponse14::setSignalStrengthReportingCriteriaResponse);
+}
+
+Return<void> RadioImpl::setLinkCapacityReportingCriteria(int32_t serial, int32_t, int32_t, int32_t,
+        const hidl_vec<int32_t>&, const hidl_vec<int32_t>&, V1_2::AccessNetwork) {
+    return respond(serial, kUnsupported, &RadioResponse14::setLinkCapacityReportingCriteriaResponse);
+}
+
+Return<void> RadioImpl::setupDataCall_1_2(int32_t serial, V1_2::AccessNetwork accessNetwork,
+        const DataProfileInfo& profile, bool modemCognitive, bool roamingAllowed, bool isRoaming,
+        V1_2::DataRequestReason reason, const hidl_vec<hidl_string>&, const hidl_vec<hidl_string>&) {
+    auto technology = radio_compat::radioTechnology(accessNetwork);
+    if (reason == V1_2::DataRequestReason::HANDOVER || technology == RadioTechnology::IWLAN) {
+        return respond(serial, kUnsupported, &RadioResponse14::setupDataCallResponse_1_4,
+                       V1_4::SetupDataCallResult{});
+    }
+    return setupDataCall(serial, technology, profile, modemCognitive, roamingAllowed, isRoaming);
+}
+
+Return<void> RadioImpl::deactivateDataCall_1_2(int32_t serial, int32_t cid,
+        V1_2::DataRequestReason reason) {
+    return deactivateDataCall(serial, cid, reason == V1_2::DataRequestReason::SHUTDOWN);
+}
+
+Return<void> RadioImpl::setSystemSelectionChannels(int32_t serial, bool,
+        const hidl_vec<V1_1::RadioAccessSpecifier>&) {
+    return respond(serial, kUnsupported, &RadioResponse14::setSystemSelectionChannelsResponse);
+}
+
+Return<void> RadioImpl::enableModem(int32_t serial, bool) {
+    return respond(serial, kUnsupported, &RadioResponse14::enableModemResponse);
+}
+
+Return<void> RadioImpl::getModemStackStatus(int32_t serial) {
+    return respond(serial, kUnsupported, &RadioResponse14::getModemStackStatusResponse, false);
+}
+
+Return<void> RadioImpl::setupDataCall_1_4(int32_t serial, V1_4::AccessNetwork accessNetwork,
+        const V1_4::DataProfileInfo& profile, bool roamingAllowed, V1_2::DataRequestReason reason,
+        const hidl_vec<hidl_string>& addresses, const hidl_vec<hidl_string>& dnses) {
+    return setupDataCall_1_2(serial, static_cast<V1_2::AccessNetwork>(accessNetwork),
+            radio_compat::legacyDataProfile(profile), profile.persistent, roamingAllowed, false,
+            reason, addresses, dnses);
+}
+
+Return<void> RadioImpl::setInitialAttachApn_1_4(int32_t serial,
+        const V1_4::DataProfileInfo& profile) {
+    return setInitialAttachApn(serial, radio_compat::legacyDataProfile(profile), profile.persistent,
+                               false);
+}
+
+Return<void> RadioImpl::setDataProfile_1_4(int32_t serial,
+        const hidl_vec<V1_4::DataProfileInfo>& profiles) {
+    hidl_vec<DataProfileInfo> legacy;
+    legacy.resize(profiles.size());
+    for (size_t i = 0; i < profiles.size(); ++i) {
+        legacy[i] = radio_compat::legacyDataProfile(profiles[i]);
+    }
+    return setDataProfile(serial, legacy, false);
+}
+
+Return<void> RadioImpl::emergencyDial(int32_t serial, const Dial& dialInfo,
+        hidl_bitfield<V1_4::EmergencyServiceCategory>, const hidl_vec<hidl_string>&,
+        V1_4::EmergencyCallRouting routing, bool, bool isTesting) {
+    if (isTesting || routing == V1_4::EmergencyCallRouting::NORMAL) {
+        return respond(serial, kUnsupported, &RadioResponse14::emergencyDialResponse);
+    }
+    return dispatchDial(serial, dialInfo, RIL_REQUEST_EMERGENCY_DIAL);
+}
+
+Return<void> RadioImpl::startNetworkScan_1_4(int32_t serial, const V1_2::NetworkScanRequest&) {
+    return respond(serial, kUnsupported, &RadioResponse14::startNetworkScanResponse);
+}
+
+Return<void> RadioImpl::getPreferredNetworkTypeBitmap(int32_t serial) {
+    return getPreferredNetworkType(serial);
+}
+
+Return<void> RadioImpl::setPreferredNetworkTypeBitmap(int32_t serial,
+        hidl_bitfield<V1_4::RadioAccessFamily> bitmap) {
+    const int mode = radio_compat::preferredMode(bitmap);
+    if (mode == -1) {
+        return respond(serial, RadioError::INVALID_ARGUMENTS,
+                       &RadioResponse14::setPreferredNetworkTypeBitmapResponse);
+    }
+    return setPreferredNetworkType(serial, static_cast<PreferredNetworkType>(mode));
+}
+
+Return<void> RadioImpl::setAllowedCarriers_1_4(int32_t serial,
+        const V1_4::CarrierRestrictionsWithPriority&, V1_4::SimLockMultiSimPolicy) {
+    return respond(serial, kUnsupported, &RadioResponse14::setAllowedCarriersResponse_1_4);
+}
+
+Return<void> RadioImpl::getAllowedCarriers_1_4(int32_t serial) {
+    return respond(serial, kUnsupported, &RadioResponse14::getAllowedCarriersResponse_1_4,
+                   V1_4::CarrierRestrictionsWithPriority{}, V1_4::SimLockMultiSimPolicy::NO_MULTISIM_POLICY);
+}
+
+Return<void> RadioImpl::getSignalStrength_1_4(int32_t serial) {
+    dispatchVoid(serial, mSlotId, RIL_REQUEST_SIGNAL_STRENGTH);
     return Void();
 }
 
@@ -949,7 +1181,11 @@ Return<void> RadioImpl::dial(int32_t serial, const Dial& dialInfo) {
 #if VDBG
     RLOGD("dial: serial %d", serial);
 #endif
-    RequestInfo *pRI = android::addRequestToList(serial, mSlotId, RIL_REQUEST_DIAL);
+    return dispatchDial(serial, dialInfo, RIL_REQUEST_DIAL);
+}
+
+Return<void> RadioImpl::dispatchDial(int32_t serial, const Dial& dialInfo, int request) {
+    RequestInfo *pRI = android::addRequestToList(serial, mSlotId, request);
     if (pRI == NULL) {
         return Void();
     }
@@ -980,7 +1216,7 @@ Return<void> RadioImpl::dial(int32_t serial, const Dial& dialInfo) {
         dial.uusInfo = &uusInfo;
     }
 
-    android::my_enqueue(RIL_REQUEST_DIAL, &dial, sizeOfDial, android::FMT_IGNORE, pRI);
+    android::my_enqueue(request, &dial, sizeOfDial, android::FMT_IGNORE, pRI);
 
     memsetAndFreeStrings(2, dial.address, uusInfo.uusData);
 
@@ -1445,15 +1681,6 @@ Return<void> RadioImpl::startNetworkScan(int32_t serial, const NetworkScanReques
     return Void();
 }
 */
-Return<void> RadioImpl::stopNetworkScan(int32_t serial) {
-#if VDBG
-    RLOGD("stopNetworkScan: serial %d", serial);
-#endif
-    // TODO(b/30954762): Add implementation to stop network scan.
-    dispatchVoid(serial, mSlotId, RIL_REQUEST_STOP_NETWORK_SCAN);
-    return Void();
-}
-
 Return<void> RadioImpl::startDtmf(int32_t serial, const hidl_string& s) {
 #if VDBG
     RLOGD("startDtmf: serial %d", serial);
@@ -2502,6 +2729,10 @@ Return<void> RadioImpl::setDataProfile(int32_t serial, const hidl_vec<DataProfil
     }
 
     size_t num = profiles.size();
+    if (num == 0) {
+        android::my_enqueue(RIL_REQUEST_SET_DATA_PROFILE, nullptr, 0, android::FMT_VOID, pRI);
+        return Void();
+    }
     bool success = false;
 
     if (s_vendorFunctions->version <= 14) {
@@ -2992,12 +3223,13 @@ int radio::getIccCardStatusResponse(int slotId,
             cardStatus.imsSubscriptionAppIndex = p_cur->ims_subscription_app_index;
 
             RIL_AppStatus *rilAppStatus = p_cur->applications;
-            cardStatus.applications.resize(p_cur->num_applications);
+            const int appCount = std::clamp(p_cur->num_applications, 0, RIL_CARD_MAX_APPS);
+            cardStatus.applications.resize(appCount);
             AppStatus *appStatus = cardStatus.applications.data();
 #if VDBG
             RLOGD("getIccCardStatusResponse: num_applications %d", p_cur->num_applications);
 #endif
-            for (int i = 0; i < p_cur->num_applications; i++) {
+            for (int i = 0; i < appCount; i++) {
                 appStatus[i].appType = (AppType) rilAppStatus[i].app_type;
                 appStatus[i].appState = (AppState) rilAppStatus[i].app_state;
                 appStatus[i].persoSubstate = (PersoSubstate) rilAppStatus[i].perso_substate;
@@ -3010,8 +3242,23 @@ int radio::getIccCardStatusResponse(int slotId,
             }
         }
 
-        Return<void> retStatus = radioService[slotId]->mRadioResponse->
-                getIccCardStatusResponse(responseInfo, cardStatus);
+        auto& service = *radioService[slotId];
+        Return<void> retStatus = [&]() -> Return<void> {
+            if (service.mRadioResponse_1_4 == nullptr) {
+                return service.mRadioResponse->getIccCardStatusResponse(responseInfo, cardStatus);
+            }
+            V1_4::CardStatus status{};
+            status.base.base = cardStatus;
+            status.base.physicalSlotId = slotId;
+            if (cardStatus.cardState == CardState::PRESENT) {
+                char iccid[PROPERTY_VALUE_MAX]{};
+                const char* property = slotId == 0 ? "ril.iccid.sim1" : "ril.iccid.sim2";
+                if (property_get(property, iccid, "") > 0 && strcmp(iccid, "N/A") != 0) {
+                    status.base.iccid = iccid;
+                }
+            }
+            return service.mRadioResponse_1_4->getIccCardStatusResponse_1_4(responseInfo, status);
+        }();
         radioService[slotId]->checkReturnStatus(retStatus);
     } else {
         RLOGE("getIccCardStatusResponse: radioService[%d]->mRadioResponse == NULL", slotId);
@@ -3179,7 +3426,8 @@ int radio::getCurrentCallsResponse(int slotId,
         populateResponseInfo(responseInfo, serial, responseType, e);
 
         hidl_vec<Call> calls;
-        if (response == NULL || (responseLen % sizeof(RIL_Call *)) != 0) {
+        if ((response == nullptr && responseLen != 0) ||
+                (responseLen % sizeof(RIL_Call *)) != 0) {
             RLOGE("getCurrentCallsResponse: Invalid response");
             if (e == RIL_E_SUCCESS) responseInfo.error = RadioError::INVALID_RESPONSE;
         } else {
@@ -3202,6 +3450,7 @@ int radio::getCurrentCallsResponse(int slotId,
                 calls[i].name = convertCharPtrToHidlString(p_cur->name);
                 calls[i].namePresentation = (CallPresentation) p_cur->namePresentation;
                 if (p_cur->uusInfo != NULL && p_cur->uusInfo->uusData != NULL) {
+                    calls[i].uusInfo.resize(1);
                     RIL_UUS_Info *uusInfo = p_cur->uusInfo;
                     calls[i].uusInfo[0].uusType = (UusType) uusInfo->uusType;
                     calls[i].uusInfo[0].uusDcs = (UusDcs) uusInfo->uusDcs;
@@ -3213,13 +3462,36 @@ int radio::getCurrentCallsResponse(int slotId,
             }
         }
 
-        Return<void> retStatus = radioService[slotId]->mRadioResponse->
-                getCurrentCallsResponse(responseInfo, calls);
+        auto& service = *radioService[slotId];
+        Return<void> retStatus = [&]() -> Return<void> {
+            if (service.mRadioResponse_1_4 == nullptr) {
+                return service.mRadioResponse->getCurrentCallsResponse(responseInfo, calls);
+            }
+            hidl_vec<V1_2::Call> upgraded;
+            upgraded.resize(calls.size());
+            for (size_t i = 0; i < calls.size(); ++i) {
+                upgraded[i].base = calls[i];
+                upgraded[i].audioQuality = V1_2::AudioQuality::UNSPECIFIED;
+            }
+            return service.mRadioResponse_1_4->getCurrentCallsResponse_1_2(responseInfo, upgraded);
+        }();
         radioService[slotId]->checkReturnStatus(retStatus);
     } else {
         RLOGE("getCurrentCallsResponse: radioService[%d]->mRadioResponse == NULL", slotId);
     }
 
+    return 0;
+}
+
+int radio::emergencyDialResponse(int slotId, int responseType, int serial, RIL_Errno error,
+                                 void*, size_t) {
+    auto& service = *radioService[slotId];
+    if (service.mRadioResponse_1_4 != nullptr) {
+        RadioResponseInfo info{};
+        populateResponseInfo(info, serial, responseType, error);
+        auto status = service.mRadioResponse_1_4->emergencyDialResponse(info);
+        service.checkReturnStatus(status);
+    }
     return 0;
 }
 
@@ -3447,8 +3719,11 @@ int radio::getSignalStrengthResponse(int slotId,
             convertRilSignalStrengthToHal(response, responseLen, signalStrength);
         }
 
-        Return<void> retStatus = radioService[slotId]->mRadioResponse->getSignalStrengthResponse(
-                responseInfo, signalStrength);
+        auto& service = *radioService[slotId];
+        Return<void> retStatus = service.mRadioResponse_1_4 != nullptr
+                ? service.mRadioResponse_1_4->getSignalStrengthResponse_1_4(
+                        responseInfo, radio_compat::signalStrength(signalStrength))
+                : service.mRadioResponse->getSignalStrengthResponse(responseInfo, signalStrength);
         radioService[slotId]->checkReturnStatus(retStatus);
     } else {
         RLOGE("getSignalStrengthResponse: radioService[%d]->mRadioResponse == NULL",
@@ -3736,15 +4011,15 @@ int radio::getVoiceRegistrationStateResponse(int slotId,
                 char **resp = (char **) response;
                 voiceRegResponse.regState = (RegState) ATOI_NULL_HANDLED_DEF(resp[0], 4);
                 voiceRegResponse.rat = ATOI_NULL_HANDLED(resp[3]);
-                voiceRegResponse.cssSupported = (numStrings > 4) ?
+                voiceRegResponse.cssSupported = (numStrings > 7) ?
                         ATOI_NULL_HANDLED_DEF(resp[7], 0) : 0;
-                voiceRegResponse.roamingIndicator = (numStrings > 4) ?
+                voiceRegResponse.roamingIndicator = (numStrings > 10) ?
                         ATOI_NULL_HANDLED(resp[10]) : -1;
-                voiceRegResponse.systemIsInPrl = (numStrings > 4) ?
+                voiceRegResponse.systemIsInPrl = (numStrings > 11) ?
                         ATOI_NULL_HANDLED_DEF(resp[11], 0) : 0;
-                voiceRegResponse.defaultRoamingIndicator = (numStrings > 4) ?
+                voiceRegResponse.defaultRoamingIndicator = (numStrings > 12) ?
                         ATOI_NULL_HANDLED_DEF(resp[12], 0) : 0;
-                voiceRegResponse.reasonForDenial = (numStrings > 4) ?
+                voiceRegResponse.reasonForDenial = (numStrings > 13) ?
                         ATOI_NULL_HANDLED_DEF(resp[13], 0) : 0;
                 fillCellIdentityFromVoiceRegStateResponseString(voiceRegResponse.cellIdentity,
                         numStrings, resp); // 4 ?
@@ -3769,9 +4044,25 @@ int radio::getVoiceRegistrationStateResponse(int slotId,
             }
         }
 
-        Return<void> retStatus =
-                radioService[slotId]->mRadioResponse->getVoiceRegistrationStateResponse(
-                responseInfo, voiceRegResponse);
+        auto& service = *radioService[slotId];
+        Return<void> retStatus = [&]() -> Return<void> {
+            if (service.mRadioResponse_1_4 == nullptr) {
+                return service.mRadioResponse->getVoiceRegistrationStateResponse(
+                        responseInfo, voiceRegResponse);
+            }
+            V1_2::VoiceRegStateResult result{
+                voiceRegResponse.regState,
+                voiceRegResponse.rat,
+                voiceRegResponse.cssSupported,
+                voiceRegResponse.roamingIndicator,
+                voiceRegResponse.systemIsInPrl,
+                voiceRegResponse.defaultRoamingIndicator,
+                voiceRegResponse.reasonForDenial,
+                radio_compat::cellIdentity(voiceRegResponse.cellIdentity),
+            };
+            return service.mRadioResponse_1_4->getVoiceRegistrationStateResponse_1_2(
+                    responseInfo, result);
+        }();
         radioService[slotId]->checkReturnStatus(retStatus);
     } else {
         RLOGE("getVoiceRegistrationStateResponse: radioService[%d]->mRadioResponse == NULL",
@@ -3813,7 +4104,7 @@ int radio::getDataRegistrationStateResponse(int slotId,
                     dataRegResponse.rat = 15;	// RIL_RADIO_TECHNOLOGY_MTK (128) --> HSPAP (15)
                 dataRegResponse.reasonDataDenied = (numStrings > 4) ?
                         ATOI_NULL_HANDLED(resp[4]) : -1;
-                dataRegResponse.maxDataCalls = (numStrings > 4) ?
+                dataRegResponse.maxDataCalls = (numStrings > 5) ?
                         ATOI_NULL_HANDLED_DEF(resp[5], 1) : 1;
                 fillCellIdentityFromDataRegStateResponseString(dataRegResponse.cellIdentity,
                         (numStrings < 11 ? (numStrings < 6 ? 4 : 6) : 11), resp);
@@ -3834,9 +4125,24 @@ int radio::getDataRegistrationStateResponse(int slotId,
             }
         }
 
-        Return<void> retStatus =
-                radioService[slotId]->mRadioResponse->getDataRegistrationStateResponse(responseInfo,
-                dataRegResponse);
+        auto& service = *radioService[slotId];
+        Return<void> retStatus = [&]() -> Return<void> {
+            if (service.mRadioResponse_1_4 == nullptr) {
+                return service.mRadioResponse->getDataRegistrationStateResponse(
+                        responseInfo, dataRegResponse);
+            }
+            V1_4::DataRegStateResult result{};
+            result.base = {
+                dataRegResponse.regState,
+                dataRegResponse.rat,
+                dataRegResponse.reasonDataDenied,
+                dataRegResponse.maxDataCalls,
+                radio_compat::cellIdentity(dataRegResponse.cellIdentity),
+            };
+            // Legacy registration replies do not include LTE VoPS.
+            return service.mRadioResponse_1_4->getDataRegistrationStateResponse_1_4(
+                    responseInfo, result);
+        }();
         radioService[slotId]->checkReturnStatus(retStatus);
     } else {
         RLOGE("getDataRegistrationStateResponse: radioService[%d]->mRadioResponse == NULL",
@@ -4036,8 +4342,11 @@ int radio::setupDataCallResponse(int slotId,
             }
         }
 
-        Return<void> retStatus = radioService[slotId]->mRadioResponse->setupDataCallResponse(
-                responseInfo, result);
+        auto& service = *radioService[slotId];
+        Return<void> retStatus = service.mRadioResponse_1_4 != nullptr
+                ? service.mRadioResponse_1_4->setupDataCallResponse_1_4(
+                        responseInfo, radio_compat::dataCallResult(result))
+                : service.mRadioResponse->setupDataCallResponse(responseInfo, result);
         radioService[slotId]->checkReturnStatus(retStatus);
     } else {
         RLOGE("setupDataCallResponse: radioService[%d]->mRadioResponse == NULL", slotId);
@@ -4616,9 +4925,14 @@ int radio::getBasebandVersionResponse(int slotId,
     if (radioService[slotId]->mRadioResponse != NULL) {
         RadioResponseInfo responseInfo = {};
         populateResponseInfo(responseInfo, serial, responseType, e);
-        Return<void> retStatus
-                = radioService[slotId]->mRadioResponse->getBasebandVersionResponse(responseInfo,
-                convertCharPtrToHidlString((char *) response));
+        auto version = convertCharPtrToHidlString(static_cast<char*>(response));
+        // MTK appends a build date after a comma. Report the actual version token,
+        // which fits Android's property when both SIM slots report the same modem.
+        const std::string_view full(version.c_str(), version.size());
+        const size_t separator = full.find(',');
+        if (separator != std::string_view::npos) version = std::string(full.substr(0, separator));
+        Return<void> retStatus = radioService[slotId]->mRadioResponse->getBasebandVersionResponse(
+                responseInfo, version);
         radioService[slotId]->checkReturnStatus(retStatus);
     } else {
         RLOGE("getBasebandVersionResponse: radioService[%d]->mRadioResponse == NULL", slotId);
@@ -4735,8 +5049,11 @@ int radio::getDataCallListResponse(int slotId,
             convertRilDataCallListToHal(response, responseLen, ret);
         }
 
-        Return<void> retStatus = radioService[slotId]->mRadioResponse->getDataCallListResponse(
-                responseInfo, ret);
+        auto& service = *radioService[slotId];
+        Return<void> retStatus = service.mRadioResponse_1_4 != nullptr
+                ? service.mRadioResponse_1_4->getDataCallListResponse_1_4(
+                        responseInfo, radio_compat::dataCallList(ret))
+                : service.mRadioResponse->getDataCallListResponse(responseInfo, ret);
         radioService[slotId]->checkReturnStatus(retStatus);
     } else {
         RLOGE("getDataCallListResponse: radioService[%d]->mRadioResponse == NULL", slotId);
@@ -4958,9 +5275,10 @@ int radio::setPreferredNetworkTypeResponse(int slotId,
     if (radioService[slotId]->mRadioResponse != NULL) {
         RadioResponseInfo responseInfo = {};
         populateResponseInfo(responseInfo, serial, responseType, e);
-        Return<void> retStatus
-                = radioService[slotId]->mRadioResponse->setPreferredNetworkTypeResponse(
-                responseInfo);
+        auto& service = *radioService[slotId];
+        Return<void> retStatus = service.mRadioResponse_1_4 != nullptr
+                ? service.mRadioResponse_1_4->setPreferredNetworkTypeBitmapResponse(responseInfo)
+                : service.mRadioResponse->setPreferredNetworkTypeResponse(responseInfo);
         radioService[slotId]->checkReturnStatus(retStatus);
     } else {
         RLOGE("setPreferredNetworkTypeResponse: radioService[%d]->mRadioResponse == NULL",
@@ -4981,9 +5299,12 @@ int radio::getPreferredNetworkTypeResponse(int slotId,
     if (radioService[slotId]->mRadioResponse != NULL) {
         RadioResponseInfo responseInfo = {};
         int ret = responseInt(responseInfo, serial, responseType, e, response, responseLen);
-        Return<void> retStatus
-                = radioService[slotId]->mRadioResponse->getPreferredNetworkTypeResponse(
-                responseInfo, (PreferredNetworkType) ret);
+        auto& service = *radioService[slotId];
+        Return<void> retStatus = service.mRadioResponse_1_4 != nullptr
+                ? service.mRadioResponse_1_4->getPreferredNetworkTypeBitmapResponse(
+                        responseInfo, radio_compat::preferredBitmap(ret))
+                : service.mRadioResponse->getPreferredNetworkTypeResponse(
+                        responseInfo, static_cast<PreferredNetworkType>(ret));
         radioService[slotId]->checkReturnStatus(retStatus);
     } else {
         RLOGE("getPreferredNetworkTypeResponse: radioService[%d]->mRadioResponse == NULL",
@@ -7014,8 +7335,12 @@ int radio::currentSignalStrengthInd(int slotId,
 #if VDBG
         RLOGD("currentSignalStrengthInd");
 #endif
-        Return<void> retStatus = radioService[slotId]->mRadioIndication->currentSignalStrength(
-                convertIntToRadioIndicationType(indicationType), signalStrength);
+        auto& service = *radioService[slotId];
+        const auto type = convertIntToRadioIndicationType(indicationType);
+        Return<void> retStatus = service.mRadioIndication_1_4 != nullptr
+                ? service.mRadioIndication_1_4->currentSignalStrength_1_4(
+                        type, radio_compat::signalStrength(signalStrength))
+                : service.mRadioIndication->currentSignalStrength(type, signalStrength);
         radioService[slotId]->checkReturnStatus(retStatus);
     } else {
         RLOGE("currentSignalStrengthInd: radioService[%d]->mRadioIndication == NULL",
@@ -7064,8 +7389,12 @@ int radio::dataCallListChangedInd(int slotId,
 #if VDBG
         RLOGD("dataCallListChangedInd");
 #endif
-        Return<void> retStatus = radioService[slotId]->mRadioIndication->dataCallListChanged(
-                convertIntToRadioIndicationType(indicationType), dcList);
+        auto& service = *radioService[slotId];
+        const auto type = convertIntToRadioIndicationType(indicationType);
+        Return<void> retStatus = service.mRadioIndication_1_4 != nullptr
+                ? service.mRadioIndication_1_4->dataCallListChanged_1_4(
+                        type, radio_compat::dataCallList(dcList))
+                : service.mRadioIndication->dataCallListChanged(type, dcList);
         radioService[slotId]->checkReturnStatus(retStatus);
     } else {
         RLOGE("dataCallListChangedInd: radioService[%d]->mRadioIndication == NULL", slotId);
@@ -8405,7 +8734,7 @@ void radio::registerService(RIL_RadioFunctionsSocket *callbacks, CommandInfo *co
         radioService[i]->mSlotId = i;
         oemHookService[i] = new OemHookImpl;
         oemHookService[i]->mSlotId = i;
-        RLOGD("registerService: starting android::hardware::radio::V1_0::IRadio %s",
+        RLOGD("registerService: starting android::hardware::radio::V1_4::IRadio %s",
                 serviceNames[i]);
         android::status_t status = radioService[i]->registerAsService(serviceNames[i]);
         status = oemHookService[i]->registerAsService(serviceNames[i]);

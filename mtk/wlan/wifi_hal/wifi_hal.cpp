@@ -1,4 +1,5 @@
 //#define LOG_NDEBUG 0
+#include <inttypes.h>
 #include <stdint.h>
 #include <fcntl.h>
 #include <sys/socket.h>
@@ -27,12 +28,12 @@
 #define LOG_TAG  "WifiHAL"
 
 #include <utils/Log.h>
-#include <cutils/properties.h>
+#include <sys/system_properties.h>
 
-#include "wifi_hal.h"
+#include <hardware_legacy/wifi_hal.h>
 #include "common.h"
 #include "cpp_bindings.h"
-#include "rtt.h"
+#include <hardware_legacy/rtt.h>
 
 /*
  BUGBUG: normally, libnl allocates ports for all connections it makes; but
@@ -138,7 +139,6 @@ wifi_error init_wifi_vendor_hal_func_table(wifi_hal_fn *fn)
     fn->wifi_reset_alert_handler = wifi_reset_alert_handler;
     fn->wifi_get_firmware_version = wifi_get_firmware_version;
     fn->wifi_get_ring_buffers_status = wifi_get_ring_buffers_status;
-    fn->wifi_get_logger_supported_feature_set = wifi_get_logger_supported_feature_set;
     fn->wifi_get_ring_data = wifi_get_ring_data;
     fn->wifi_get_driver_version = wifi_get_driver_version;
     /*fn->wifi_start_rssi_monitoring = wifi_start_rssi_monitoring;
@@ -827,17 +827,17 @@ wifi_error wifi_get_ifaces(wifi_handle handle, int *num, wifi_interface_handle *
 wifi_error wifi_get_iface_name(wifi_interface_handle handle, char *name, size_t size)
 {
     interface_info *info = (interface_info *)handle;
-    strcpy(name, info->name);
+    if (name == nullptr || size == 0 || strlcpy(name, info->name, size) >= size) {
+        return WIFI_ERROR_INVALID_ARGS;
+    }
     return WIFI_SUCCESS;
 }
 
 wifi_error wifi_get_supported_feature_set(wifi_interface_handle handle, feature_set *pset)
 {
-    feature_set set = 0;
-    char prop_buf[PROPERTY_VALUE_MAX];
-
-    property_get("ro.wlan.mtk.wifi.5g", prop_buf, NULL);
-    if (!strcmp(prop_buf, "1"))
+    feature_set set = WIFI_FEATURE_INFRA;
+    char value[PROP_VALUE_MAX];
+    if (__system_property_get("ro.wlan.mtk.wifi.5g", value) > 0 && !strcmp(value, "1"))
         set |= WIFI_FEATURE_INFRA_5G;
 
     set |= WIFI_FEATURE_P2P;
@@ -849,7 +849,7 @@ wifi_error wifi_get_supported_feature_set(wifi_interface_handle handle, feature_
 
     memcpy(pset, &set, sizeof(feature_set));
 
-    ALOGI("[WIFI HAL]wifi_get_supported_feature_set: handle=%p, feature_set=0x%x", handle, *pset);
+    ALOGI("[WIFI HAL]wifi_get_supported_feature_set: handle=%p, feature_set=0x%" PRIx64, handle, *pset);
     return WIFI_SUCCESS;
 }
 

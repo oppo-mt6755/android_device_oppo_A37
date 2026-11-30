@@ -1,4 +1,5 @@
 //#define LOG_NDEBUG 0
+#include <inttypes.h>
 #include <stdint.h>
 #include <fcntl.h>
 #include <sys/socket.h>
@@ -22,7 +23,7 @@
 
 #include <utils/Log.h>
 
-#include "wifi_hal.h"
+#include <hardware_legacy/wifi_hal.h>
 #include "common.h"
 #include "cpp_bindings.h"
 
@@ -217,7 +218,7 @@ protected:
 	    len -= NLA_HDRLEN;
 	}
 
-	ALOGD("wiphy_id=%d, if_id=%d, Id = %0x, subcmd = %d, len = %d, expected len = %d, payload=%p",
+	ALOGD("wiphy_id=%d, if_id=%d, Id = %0x, subcmd = %d, len = %d, expected len = %zu, payload=%p",
 		wiphy_id, if_id, id, subcmd, len, sizeof(*mCapabilities), payload);
 	if(payload) {
 	    if (len == sizeof(wifi_gscan_capabilities))		// same version
@@ -606,7 +607,7 @@ public:
 	    wifi_gscan_result_t *fixed = &drv_res->fixed;
 
 	    if ((ie_len + offsetof(wifi_gscan_full_result_t, ie_data)) > len) {
-		ALOGE("BAD event data, len %d ie_len %d fixed length %d!\n", len,
+		ALOGE("BAD event data, len %d ie_len %d fixed length %zu!\n", len,
 		ie_len, offsetof(wifi_gscan_full_result_t, ie_data));
 		return NL_SKIP;
 	    }
@@ -621,7 +622,7 @@ public:
 	    if(mHandler.on_full_scan_result)
 		mHandler.on_full_scan_result(id(), full_scan_result, drv_res->scan_ch_bucket);
 
-	    ALOGV("Full scan result: %-32s %02x:%02x:%02x:%02x:%02x:%02x %d %d %lld %lld %lld %x %d\n",
+	    ALOGV("Full scan result: %-32s %02x:%02x:%02x:%02x:%02x:%02x %d %d %" PRId64 " %" PRId64 " %" PRId64 " %x %d\n",
 		    fixed->ssid, fixed->bssid[0], fixed->bssid[1], fixed->bssid[2], fixed->bssid[3],
 		    fixed->bssid[4], fixed->bssid[5], fixed->rssi, fixed->channel, fixed->ts,
 		    fixed->rtt, fixed->rtt_sd, drv_res->scan_ch_bucket, drv_res->ie_length);
@@ -1051,7 +1052,7 @@ public:
 	int num = len / sizeof(wifi_gscan_result_t);
 	wifi_gscan_result_t *inp = (wifi_gscan_result_t *)event.get_vendor_data();
 	num = min(MAX_RESULTS, num);
-	ALOGD("hotlist APs num=%d, vendor len=%d, sizeof()=%d, nla_len=%d nla_type=%d",
+	ALOGD("hotlist APs num=%d, vendor len=%d, sizeof()=%zu, nla_len=%d nla_type=%d",
 	    num, len, sizeof(wifi_scan_result), vendor_data->nla_len, vendor_data->nla_type);
 
 	if(vendor_data->nla_type == GSCAN_EVENT_HOTLIST_RESULTS_LOST ||
@@ -1539,9 +1540,9 @@ public:
 
 	ALOGI("%d\t", mResult->rssi);
 	ALOGI("%d\t", mResult->channel);
-	ALOGI("%lld\t", mResult->ts);
-	ALOGI("%lld\t", mResult->rtt);
-	ALOGI("%lld\n", mResult->rtt_sd);
+	ALOGI("%" PRId64 "\t", mResult->ts);
+	ALOGI("%" PRId64 "\t", mResult->rtt);
+	ALOGI("%" PRId64 "\n", mResult->rtt_sd);
 
 	if(*mHandler.on_passpoint_network_found)
 	    (*mHandler.on_passpoint_network_found)(id(), networkId, mResult, anqp_len, anqp);

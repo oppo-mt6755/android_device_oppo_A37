@@ -1,5 +1,10 @@
-# Legacy android_usb gadget; this kernel uses /dev/android_adb, not FunctionFS.
-# ADB-only, accessory and the "none" state are handled by /init.usb.rc.
+# The MTK gadget routes the adb function to FunctionFS when an alias is set.
+on init
+    mkdir /dev/usb-ffs 0775 shell shell
+    mkdir /dev/usb-ffs/adb 0770 shell shell
+    mount functionfs adb /dev/usb-ffs/adb uid=2000,gid=2000
+    write /sys/class/android_usb/android0/f_ffs/aliases adb
+
 on boot
     setprop sys.usb.configfs 0
     write /sys/class/android_usb/android0/iManufacturer OPPO

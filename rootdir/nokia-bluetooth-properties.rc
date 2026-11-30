@@ -1,0 +1,5 @@
+on property:persist.mtk.wcn.combo.chipid=*
+    setprop persist.vendor.connsys.chipid ${persist.mtk.wcn.combo.chipid}
+
+on property:service.nvram_init=Ready
+    setprop vendor.service.nvram_init Ready
