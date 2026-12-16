@@ -1,0 +1,2 @@
+/(vendor|system/vendor)/bin/hw/vendor\.lineage\.touch@1\.0-service\.A37  u:object_r:hal_lineage_touch_default_exec:s0
+/sys/devices/soc\.3/11007000\.i2c/i2c-0/0-0020/capacitive_keys_disabled  u:object_r:sysfs_a37_capacitive_keys:s0

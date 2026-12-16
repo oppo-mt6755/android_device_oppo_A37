@@ -129,6 +129,9 @@ PRODUCT_PACKAGES += \
     android.hardware.thermal@1.0-impl \
     android.hardware.thermal@1.0-service
 
+# Capacitive navigation keys
+PRODUCT_PACKAGES += vendor.lineage.touch@1.0-service.A37
+
 # Ambient display gestures
 PRODUCT_PACKAGES += A37Doze
 PRODUCT_COPY_FILES += \

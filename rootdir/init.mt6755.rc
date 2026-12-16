@@ -22,6 +22,8 @@ on fs
 
 on post-fs
     restorecon_recursive /sys/devices/virtual/thermal
+    restorecon /sys/devices/soc.3/11007000.i2c/i2c-0/0-0020/capacitive_keys_disabled
+    chown system system /sys/bus/i2c/devices/0-0020/capacitive_keys_disabled
 
     # The stock hotplug driver leaves empty child cpusets on Oreo.
     write /proc/hps/enabled 0

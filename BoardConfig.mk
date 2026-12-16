@@ -115,6 +115,7 @@ TARGET_SYSTEM_PROP := $(DEVICE_PATH)/system.prop
 # SELinux
 BOARD_SEPOLICY_DIRS += device/oppo/A37/sepolicy/boot device/oppo/A37/sepolicy/audio
 BOARD_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/thermal
+BOARD_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/touch
 
 # This kernel exposes the legacy f_adb character device.
 TARGET_USES_LEGACY_ADB_INTERFACE := true

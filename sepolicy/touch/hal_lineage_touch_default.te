@@ -1,0 +1,4 @@
+type sysfs_a37_capacitive_keys, fs_type, sysfs_type;
+
+allow hal_lineage_touch_default sysfs_a37_capacitive_keys:file rw_file_perms;
+allow init sysfs_a37_capacitive_keys:file setattr;
