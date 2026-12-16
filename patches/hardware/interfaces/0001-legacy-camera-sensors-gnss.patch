@@ -242,16 +242,16 @@ index 7d1cacf..e091a92 100644
      if (!ret.isOk()) {
          ALOGE("%s: Unable to invoke callback", __func__);
 diff --git a/sensors/1.0/default/Android.bp b/sensors/1.0/default/Android.bp
-index d5c1b23..c185ad8 100644
+index d5c1b23..364ca28 100644
 --- a/sensors/1.0/default/Android.bp
 +++ b/sensors/1.0/default/Android.bp
 @@ -1,3 +1,17 @@
 +soong_config_module_type_import {
 +    from: "vendor/lineage/build/soong/Android.bp",
-+    module_types: ["a37_hal_service_defaults"],
++    module_types: ["mt6755_hal_service_defaults"],
 +}
 +
-+a37_hal_service_defaults {
++mt6755_hal_service_defaults {
 +    name: "android.hardware.sensors@1.0-service-rc-defaults",
 +    soong_config_variables: {
 +        default_hal_service_rc: {

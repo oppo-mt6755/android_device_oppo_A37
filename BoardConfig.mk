@@ -157,10 +157,10 @@ BOARD_ROOT_EXTRA_FOLDERS += nvdata persistent protect_f protect_s
 
 TARGET_USES_CUSTOM_HAL_SERVICE_RC := true
 
-SOONG_CONFIG_NAMESPACES += a37
-SOONG_CONFIG_a37 += legacy_audio_hal charger_backlight_path charger_backlight_level
-SOONG_CONFIG_a37_legacy_audio_hal := true
-SOONG_CONFIG_a37_charger_backlight_path := $(BACKLIGHT_PATH)
-SOONG_CONFIG_a37_charger_backlight_level := $(HEALTHD_BACKLIGHT_LEVEL)
+SOONG_CONFIG_NAMESPACES += mt6755
+SOONG_CONFIG_mt6755 += legacy_audio_hal charger_backlight_path charger_backlight_level
+SOONG_CONFIG_mt6755_legacy_audio_hal := true
+SOONG_CONFIG_mt6755_charger_backlight_path := $(BACKLIGHT_PATH)
+SOONG_CONFIG_mt6755_charger_backlight_level := $(HEALTHD_BACKLIGHT_LEVEL)
 
 

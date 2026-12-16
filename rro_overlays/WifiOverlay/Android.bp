@@ -1,5 +1,5 @@
 runtime_resource_overlay {
-    name: "A37WifiOverlay",
+    name: "mt6755WifiOverlay",
     resource_dirs: ["res"],
     vendor: true,
     sdk_version: "current",

@@ -37,7 +37,7 @@ adapters, not duplicate implementations of those adapters.
 ## Directory layout
 
 - device.mk: native/HIDL packages, permissions and configurations, grouped by purpose.
-- lineage.mk: product identity and base inheritance.
+- lineage_A37.mk: product identity and base inheritance.
 - manifest.xml: Oreo interface declarations.
 - mtk/: graphics, health, lights, ril, ims and wlan implementations.
 - libshims/: native misc, graphics, JPEG and IMS compatibility symbols.

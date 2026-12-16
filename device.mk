@@ -240,7 +240,7 @@ PRODUCT_PACKAGES += \
 
 # Wi-Fi
 PRODUCT_PACKAGES += \
-    A37WifiOverlay \
+    mt6755WifiOverlay \
     hostapd \
     lib_driver_cmd_mt66xx \
     libwpa_client \

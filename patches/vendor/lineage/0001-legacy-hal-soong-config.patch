@@ -1,5 +1,5 @@
 diff --git a/build/soong/Android.bp b/build/soong/Android.bp
-index dc07f49..66f9cdd 100644
+index dc07f49..958e75c 100644
 --- a/build/soong/Android.bp
 +++ b/build/soong/Android.bp
 @@ -502,3 +502,19 @@ stagefright_qcom_legacy {
@@ -8,7 +8,7 @@ index dc07f49..66f9cdd 100644
  }
 +
 +soong_config_module_type {
-+    name: "a37_hal_service_defaults",
++    name: "mt6755_hal_service_defaults",
 +    module_type: "cc_defaults",
 +    config_namespace: "lineageGlobalVars",
 +    bool_variables: ["default_hal_service_rc"],
@@ -16,9 +16,9 @@ index dc07f49..66f9cdd 100644
 +}
 +
 +soong_config_module_type {
-+    name: "a37_audio_defaults",
++    name: "mt6755_audio_defaults",
 +    module_type: "cc_defaults",
-+    config_namespace: "a37",
++    config_namespace: "mt6755",
 +    bool_variables: ["legacy_audio_hal"],
 +    properties: ["cflags"],
 +}

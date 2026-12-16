@@ -1890,16 +1890,16 @@ index 0000000..42f0a3f
 +
 +#endif
 diff --git a/media/mediaserver/Android.bp b/media/mediaserver/Android.bp
-index 1759ff6..98e5679 100644
+index 1759ff6..7ca7941 100644
 --- a/media/mediaserver/Android.bp
 +++ b/media/mediaserver/Android.bp
 @@ -1,3 +1,17 @@
 +soong_config_module_type_import {
 +    from: "vendor/lineage/build/soong/Android.bp",
-+    module_types: ["a37_hal_service_defaults"],
++    module_types: ["mt6755_hal_service_defaults"],
 +}
 +
-+a37_hal_service_defaults {
++mt6755_hal_service_defaults {
 +    name: "mediaserver-rc-defaults",
 +    soong_config_variables: {
 +        default_hal_service_rc: {

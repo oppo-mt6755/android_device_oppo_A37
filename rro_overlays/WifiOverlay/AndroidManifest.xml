@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.android.wifi.resources.oppo.a37">
+    package="com.android.wifi.resources.mediatek.mt6755">
     <application android:hasCode="false" />
     <overlay
         android:targetPackage="com.android.wifi.resources"

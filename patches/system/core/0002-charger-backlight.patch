@@ -1,5 +1,5 @@
 diff --git a/healthd/Android.bp b/healthd/Android.bp
-index 14d46b3..795592c 100644
+index 14d46b3..f4c09f6 100644
 --- a/healthd/Android.bp
 +++ b/healthd/Android.bp
 @@ -123,8 +123,29 @@ sysprop_library {
@@ -9,7 +9,7 @@ index 14d46b3..795592c 100644
 +soong_config_module_type {
 +    name: "healthd_draw_defaults",
 +    module_type: "cc_defaults",
-+    config_namespace: "a37",
++    config_namespace: "mt6755",
 +    value_variables: ["charger_backlight_path", "charger_backlight_level"],
 +    properties: ["cflags"],
 +}
