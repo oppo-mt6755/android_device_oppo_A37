@@ -1,20 +1,21 @@
 diff --git a/Android.bp b/Android.bp
-index abdcea7..ce70b40 100644
+index 98a4321..adfc47d 100644
 --- a/Android.bp
 +++ b/Android.bp
-@@ -18,7 +18,7 @@ cc_library_shared {
+@@ -19,7 +19,7 @@ cc_library_shared {
          "libutils",
      ],
      header_libs: [
 -        "generated_kernel_headers",
 +        "tinycompress_kernel_headers",
      ],
-     product_variables: {
-         lineage: {
-@@ -46,3 +46,19 @@ cc_binary {
+ }
+ 
+@@ -40,3 +40,20 @@ cc_binary {
          "libtinycompress",
      ],
  }
++
 +
 +// Keep old-kernel sound UAPI without shadowing bionic's asm/linux headers.
 +lineage_generator {

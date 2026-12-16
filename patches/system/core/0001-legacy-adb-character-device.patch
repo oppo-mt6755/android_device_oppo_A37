@@ -1,8 +1,8 @@
 diff --git a/adb/daemon/main.cpp b/adb/daemon/main.cpp
-index 8521b5f..d5755ca 100644
+index 1e33128..fd14841 100644
 --- a/adb/daemon/main.cpp
 +++ b/adb/daemon/main.cpp
-@@ -220,7 +220,7 @@ int adbd_main(int server_port) {
+@@ -245,7 +245,7 @@ int adbd_main(int server_port) {
      bool is_usb = false;
  
  #if defined(__ANDROID__)
@@ -12,10 +12,10 @@ index 8521b5f..d5755ca 100644
          usb_init();
          is_usb = true;
 diff --git a/adb/daemon/usb.cpp b/adb/daemon/usb.cpp
-index 1abae87..a4a0cb6 100644
+index 5561b16..7342ee7 100644
 --- a/adb/daemon/usb.cpp
 +++ b/adb/daemon/usb.cpp
-@@ -738,6 +738,10 @@ static void usb_ffs_open_thread() {
+@@ -779,6 +779,10 @@ static void usb_ffs_open_thread() {
  }
  
  void usb_init() {
@@ -27,7 +27,7 @@ index 1abae87..a4a0cb6 100644
              "persist.adb.nonblocking_ffs",
              android::base::GetBoolProperty("ro.adb.nonblocking_ffs", true));
 diff --git a/adb/daemon/usb_legacy.cpp b/adb/daemon/usb_legacy.cpp
-index fe80e7d..8a8abb9 100644
+index 7fd5808..368ba2f 100644
 --- a/adb/daemon/usb_legacy.cpp
 +++ b/adb/daemon/usb_legacy.cpp
 @@ -296,11 +296,67 @@ usb_handle* create_usb_handle(unsigned num_bufs, unsigned io_size) {
@@ -98,65 +98,3 @@ index fe80e7d..8a8abb9 100644
      std::thread(usb_legacy_ffs_open_thread, create_usb_handle(USB_FFS_NUM_BUFS, USB_FFS_BULK_SIZE))
              .detach();
  }
-diff --git a/healthd/Android.mk b/healthd/Android.mk
-index 4eb98da..f83809c 100644
---- a/healthd/Android.mk
-+++ b/healthd/Android.mk
-@@ -11,6 +11,10 @@ LOCAL_EXPORT_C_INCLUDE_DIRS := $(LOCAL_PATH)
- LOCAL_STATIC_LIBRARIES := libminui
- LOCAL_SHARED_LIBRARIES := libbase
- LOCAL_SRC_FILES := healthd_draw.cpp
-+ifneq ($(BACKLIGHT_PATH),)
-+LOCAL_CFLAGS += -DHEALTHD_BACKLIGHT_PATH=\"$(BACKLIGHT_PATH)\"
-+LOCAL_CFLAGS += -DHEALTHD_BACKLIGHT_LEVEL=$(HEALTHD_BACKLIGHT_LEVEL)
-+endif
- 
- ifneq ($(TARGET_HEALTHD_DRAW_SPLIT_SCREEN),)
- LOCAL_CFLAGS += -DHEALTHD_DRAW_SPLIT_SCREEN=$(TARGET_HEALTHD_DRAW_SPLIT_SCREEN)
-diff --git a/healthd/healthd_draw.cpp b/healthd/healthd_draw.cpp
-index 3da8bda..5c4bb96 100644
---- a/healthd/healthd_draw.cpp
-+++ b/healthd/healthd_draw.cpp
-@@ -15,6 +15,10 @@
-  */
- 
- #include <android-base/stringprintf.h>
-+#include <errno.h>
-+#include <fcntl.h>
-+#include <string.h>
-+#include <unistd.h>
- #include <batteryservice/BatteryService.h>
- #include <cutils/klog.h>
- 
-@@ -72,9 +76,31 @@ void HealthdDraw::redraw_screen(const animation* batt_anim, GRSurface* surf_unkn
-     gr_flip();
- }
- 
-+#ifdef HEALTHD_BACKLIGHT_PATH
-+static void set_backlight(bool on) {
-+    const std::string value = std::to_string(on ? HEALTHD_BACKLIGHT_LEVEL : 0);
-+    const int fd = open(HEALTHD_BACKLIGHT_PATH, O_WRONLY | O_CLOEXEC);
-+    if (fd < 0) {
-+        LOGE("Cannot open charger backlight: %s\n", strerror(errno));
-+        return;
-+    }
-+    if (TEMP_FAILURE_RETRY(write(fd, value.data(), value.size())) !=
-+            static_cast<ssize_t>(value.size())) {
-+        LOGE("Cannot set charger backlight: %s\n", strerror(errno));
-+    }
-+    close(fd);
-+}
-+#endif
-+
- void HealthdDraw::blank_screen(bool blank) {
-     if (!graphics_available) return;
-+#ifdef HEALTHD_BACKLIGHT_PATH
-+    if (blank) set_backlight(false);
-+#endif
-     gr_fb_blank(blank);
-+#ifdef HEALTHD_BACKLIGHT_PATH
-+    if (!blank) set_backlight(true);
-+#endif
- }
- 
- void HealthdDraw::clear_screen(void) {

@@ -1,0 +1,39 @@
+diff --git a/media/libstagefright/ACodec.cpp b/media/libstagefright/ACodec.cpp
+index 4a3b32f..c9948ce 100644
+--- a/media/libstagefright/ACodec.cpp
++++ b/media/libstagefright/ACodec.cpp
+@@ -22,6 +22,7 @@
+ #endif
+ 
+ #include <inttypes.h>
++#include <android-base/properties.h>
+ #include <utils/Trace.h>
+ 
+ #include <android/hardware/media/omx/1.0/IGraphicBufferSource.h>
+@@ -2077,10 +2078,24 @@ status_t ACodec::configureCodec(
+                 requiresSwRenderer = true;
+             }
+ 
+-            if (mComponentName.startsWith("OMX.google.") || requiresSwRenderer) {
++            // The A37 Mali stack cannot import the legacy decoder's tiled output.
++            const bool forceLinearOutput = mComponentName == "OMX.MTK.VIDEO.DECODER.AVC" &&
++                    base::GetBoolProperty("ro.media.stagefright.mtk_avc_linear_output", false);
++            if (mComponentName.startsWith("OMX.google.") || requiresSwRenderer ||
++                    forceLinearOutput) {
+                 usingSwRenderer = true;
+                 haveNativeWindow = false;
+-                (void)setPortMode(kPortIndexOutput, IOMX::kPortModePresetByteBuffer);
++                if (forceLinearOutput && (mFlags & (kFlagIsSecure | kFlagIsGrallocUsageProtected))) {
++                    return PERMISSION_DENIED;
++                }
++                const status_t modeErr =
++                        setPortMode(kPortIndexOutput, IOMX::kPortModePresetByteBuffer);
++                if (forceLinearOutput) {
++                    if (modeErr != OK) {
++                        return modeErr;
++                    }
++                    inputFormat->setInt32("adaptive-playback", false);
++                }
+             } else if (!storingMetadataInDecodedBuffers()) {
+                 err = setPortMode(kPortIndexOutput, IOMX::kPortModePresetANWBuffer);
+                 if (err != OK) {

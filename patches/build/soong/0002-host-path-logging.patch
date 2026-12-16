@@ -1,0 +1,78 @@
+diff --git a/ui/build/path.go b/ui/build/path.go
+index f515775..905a270 100644
+--- a/ui/build/path.go
++++ b/ui/build/path.go
+@@ -128,42 +128,44 @@ func SetupPath(ctx Context, config Config) {
+ 
+ 	entries, err := paths.LogListener(ctx.Context, interposer+"_log")
+ 	if err != nil {
+-		ctx.Fatalln("Failed to listen for path logs:", err)
++		ctx.Printf("Path tool logging is unavailable: %v", err)
+ 	}
+ 
+-	go func() {
+-		for log := range entries {
+-			curPid := os.Getpid()
+-			for i, proc := range log.Parents {
+-				if proc.Pid == curPid {
+-					log.Parents = log.Parents[i:]
+-					break
+-				}
+-			}
+-			procPrints := []string{
+-				"See https://android.googlesource.com/platform/build/+/master/Changes.md#PATH_Tools for more information.",
+-			}
+-			if len(log.Parents) > 0 {
+-				procPrints = append(procPrints, "Process tree:")
++	if entries != nil {
++		go func() {
++			for log := range entries {
++				curPid := os.Getpid()
+ 				for i, proc := range log.Parents {
+-					procPrints = append(procPrints, fmt.Sprintf("%s→ %s", strings.Repeat(" ", i), proc.Command))
++					if proc.Pid == curPid {
++						log.Parents = log.Parents[i:]
++						break
++					}
+ 				}
+-			}
+-
+-			config := paths.GetConfig(log.Basename)
+-			if config.Error {
+-				ctx.Printf("Disallowed PATH tool %q used: %#v", log.Basename, log.Args)
+-				for _, line := range procPrints {
+-					ctx.Println(line)
++				procPrints := []string{
++					"See https://android.googlesource.com/platform/build/+/master/Changes.md#PATH_Tools for more information.",
+ 				}
+-			} else {
+-				ctx.Verbosef("Unknown PATH tool %q used: %#v", log.Basename, log.Args)
+-				for _, line := range procPrints {
+-					ctx.Verboseln(line)
++				if len(log.Parents) > 0 {
++					procPrints = append(procPrints, "Process tree:")
++					for i, proc := range log.Parents {
++						procPrints = append(procPrints, fmt.Sprintf("%s→ %s", strings.Repeat(" ", i), proc.Command))
++					}
++				}
++
++				config := paths.GetConfig(log.Basename)
++				if config.Error {
++					ctx.Printf("Disallowed PATH tool %q used: %#v", log.Basename, log.Args)
++					for _, line := range procPrints {
++						ctx.Println(line)
++					}
++				} else {
++					ctx.Verbosef("Unknown PATH tool %q used: %#v", log.Basename, log.Args)
++					for _, line := range procPrints {
++						ctx.Verboseln(line)
++					}
+ 				}
+ 			}
+-		}
+-	}()
++		}()
++	}
+ 
+ 	ensureEmptyDirectoriesExist(ctx, myPath)
+ 

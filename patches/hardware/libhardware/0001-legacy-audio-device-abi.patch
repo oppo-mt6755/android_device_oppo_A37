@@ -1,8 +1,8 @@
 diff --git a/include/hardware/audio.h b/include/hardware/audio.h
-index feebd23..95dfb9f 100644
+index b87d3bb..287f319 100644
 --- a/include/hardware/audio.h
 +++ b/include/hardware/audio.h
-@@ -772,9 +772,11 @@ struct audio_hw_device {
+@@ -787,9 +787,11 @@ struct audio_hw_device {
       * \return 0 if the microphone array is successfully filled.
       *         -ENOSYS if there is an error filling the data
       */

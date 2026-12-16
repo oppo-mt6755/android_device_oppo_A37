@@ -1,0 +1,59 @@
+diff --git a/libs/ui/Fence.cpp b/libs/ui/Fence.cpp
+index 33ab7c4..1205dc1 100644
+--- a/libs/ui/Fence.cpp
++++ b/libs/ui/Fence.cpp
+@@ -45,6 +45,9 @@ Fence::Fence(base::unique_fd fenceFd) :
+     mFenceFd(std::move(fenceFd)) {
+ }
+ 
++// Legacy vendor codecs call the out-of-line destructor from libui.
++Fence::~Fence() = default;
++
+ status_t Fence::wait(int timeout) {
+     ATRACE_CALL();
+     if (mFenceFd == -1) {
+diff --git a/libs/ui/GraphicBufferMapper.cpp b/libs/ui/GraphicBufferMapper.cpp
+index d20bd7a..c65f055 100644
+--- a/libs/ui/GraphicBufferMapper.cpp
++++ b/libs/ui/GraphicBufferMapper.cpp
+@@ -124,6 +124,11 @@ status_t GraphicBufferMapper::freeBuffer(buffer_handle_t handle)
+     return NO_ERROR;
+ }
+ 
++status_t GraphicBufferMapper::lock(buffer_handle_t handle, uint32_t usage, const Rect& bounds,
++                                   void** vaddr) {
++    return lock(handle, usage, bounds, vaddr, nullptr, nullptr);
++}
++
+ status_t GraphicBufferMapper::lock(buffer_handle_t handle, uint32_t usage, const Rect& bounds,
+                                    void** vaddr, int32_t* outBytesPerPixel,
+                                    int32_t* outBytesPerStride) {
+diff --git a/libs/ui/include/ui/Fence.h b/libs/ui/include/ui/Fence.h
+index 6efecd3..74efef6 100644
+--- a/libs/ui/include/ui/Fence.h
++++ b/libs/ui/include/ui/Fence.h
+@@ -144,7 +144,7 @@ public:
+ private:
+     // Only allow instantiation using ref counting.
+     friend class LightRefBase<Fence>;
+-    ~Fence() = default;
++    ~Fence();
+ 
+     base::unique_fd mFenceFd;
+ };
+diff --git a/libs/ui/include/ui/GraphicBufferMapper.h b/libs/ui/include/ui/GraphicBufferMapper.h
+index 837e3d8..a3aeb91 100644
+--- a/libs/ui/include/ui/GraphicBufferMapper.h
++++ b/libs/ui/include/ui/GraphicBufferMapper.h
+@@ -64,8 +64,10 @@ public:
+     void getTransportSize(buffer_handle_t handle,
+             uint32_t* outTransportNumFds, uint32_t* outTransportNumInts);
+ 
++    // Retain the four-argument ABI used by legacy vendor codecs.
++    status_t lock(buffer_handle_t handle, uint32_t usage, const Rect& bounds, void** vaddr);
+     status_t lock(buffer_handle_t handle, uint32_t usage, const Rect& bounds, void** vaddr,
+-                  int32_t* outBytesPerPixel = nullptr, int32_t* outBytesPerStride = nullptr);
++                  int32_t* outBytesPerPixel, int32_t* outBytesPerStride = nullptr);
+ 
+     status_t lockYCbCr(buffer_handle_t handle,
+             uint32_t usage, const Rect& bounds, android_ycbcr *ycbcr);

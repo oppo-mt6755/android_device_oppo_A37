@@ -1,0 +1,13 @@
+diff --git a/core/jni/fd_utils.cpp b/core/jni/fd_utils.cpp
+index 49d75dc3..43cbf3c6 100644
+--- a/core/jni/fd_utils.cpp
++++ b/core/jni/fd_utils.cpp
+@@ -55,6 +55,8 @@ static const char* kPathWhitelist[] = {
+         "/system/framework/org.lineageos.platform-res.apk",
+         "/dev/urandom",
+         "/dev/ion",
++  "/proc/ged",
++  "/dev/mali0",
+         "/dev/dri/renderD129", // Fixes b/31172436
+ };
+ 

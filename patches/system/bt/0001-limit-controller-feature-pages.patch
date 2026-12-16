@@ -1,16 +1,16 @@
 diff --git a/device/src/controller.cc b/device/src/controller.cc
-index 6525c14..fc7d644 100644
+index ce19f5c..7ec3957 100644
 --- a/device/src/controller.cc
 +++ b/device/src/controller.cc
-@@ -29,6 +29,7 @@
- #include "btcore/include/version.h"
- #include "hcimsgs.h"
+@@ -31,6 +31,7 @@
+ #include "main/shim/controller.h"
+ #include "main/shim/shim.h"
  #include "osi/include/future.h"
 +#include "osi/include/properties.h"
  #include "stack/include/btm_ble_api.h"
  
  const bt_event_mask_t BLE_EVENT_MASK = {{0x00, 0x00, 0x00, 0x00, 0x00, 0x02,
-@@ -140,6 +141,14 @@ static future_t* start_up(void) {
+@@ -142,6 +143,14 @@ static future_t* start_up(void) {
        response, &page_number, &last_features_classic_page_index,
        features_classic, MAX_FEATURES_CLASSIC_PAGE_COUNT);
  
@@ -25,7 +25,7 @@ index 6525c14..fc7d644 100644
    CHECK(page_number == 0);
    page_number++;
  
-@@ -180,6 +189,8 @@ static future_t* start_up(void) {
+@@ -182,6 +191,8 @@ static future_t* start_up(void) {
          response, &page_number, &last_features_classic_page_index,
          features_classic, MAX_FEATURES_CLASSIC_PAGE_COUNT);
  

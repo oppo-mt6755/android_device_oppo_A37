@@ -1,4 +1,27 @@
-# OPPO A37 — LineageOS 17.1 bring-up
+# OPPO A37m — LineageOS 18.1
+
+The Android 11 product is `lineage_A37-userdebug` and uses the matching
+`lineage-18.1` device, kernel and vendor branches. Apply the platform
+patches from [patches/](patches/README.md) before building.
+
+The arm64 WebView prebuilt used here is LineageOS revision
+`1411b097536a2f2c8188730a786ae08ef613195e` (109.0.5414.118, minSdk 24).
+Pin `external/chromium-webview/prebuilt/arm64` to that revision in a
+local manifest. The SHA-256 of its upstream `webview.apk` is
+`105649baa5fa7f374accdf2d676651c73b3584c9f9c881523e88c1faed6d7aab`.
+The legacy RenderScript compiler needs the host's ncurses 5 and tinfo 5
+compatibility libraries. The build remains SELinux permissive.
+
+```bash
+source build/envsetup.sh
+lunch lineage_A37-userdebug
+m bacon
+```
+
+The ZIP is written to `out/target/product/A37`. Its device assertion
+expects `A37` from recovery.
+
+## LineageOS 17.1 bring-up notes
 
 This branch starts from the verified LineageOS 15.1 device, vendor and kernel
 commits:
@@ -70,18 +93,6 @@ receive, and reopening Snap after recording have also passed user testing.
 Native RIL Parcel allocations and SIM manager buffer initialization
 are guarded in the same vendor fixup manifest. The legacy IMS app adapts Q data
 state and IMS parcelable APIs locally, without changing framework Java APIs.
-
-Build: `device/oppo/A37/tools/build-android.sh <targets>` (userdebug, JOBS=8 by
-default). The platform selects its bundled JDK; tools/a37-host/bin/m4 supplies
-the missing host executable used by flex. tools/a37-host/lib contains ncurses5
-compatibility libraries for the bundled RenderScript compiler. See patches/ for Android 10 platform
-changes. SELinux remains permissive during bring-up.
-
-The synced arm64 WebView main branch currently contains an unavailable LFS
-object. Initial bring-up pins the official prebuilt to commit
-`1411b097536a2f2c8188730a786ae08ef613195e` (109.0.5414.118, minSdk 24)
-using .repo/local_manifests/a37-webview.xml. Update this component before
-shipping a general-use build.
 
 Kernel memfd currently supports anonymous shared mappings and CLOEXEC, as
 needed by ART. MFD_ALLOW_SEALING is rejected until file sealing is backported.

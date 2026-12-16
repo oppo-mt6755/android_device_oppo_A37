@@ -1,0 +1,71 @@
+diff --git a/opengl/libs/EGL/eglApi.cpp b/opengl/libs/EGL/eglApi.cpp
+index c51a129..5ffb4ab 100644
+--- a/opengl/libs/EGL/eglApi.cpp
++++ b/opengl/libs/EGL/eglApi.cpp
+@@ -18,9 +18,13 @@
+ 
+ #include <EGL/egl.h>
+ #include <EGL/eglext.h>
++#include <android-base/properties.h>
++#include <dlfcn.h>
++#include <string.h>
+ 
+ #include "../egl_impl.h"
+ 
++#include "egl_display.h"
+ #include "egl_layers.h"
+ #include "egl_platform_entries.h"
+ #include "egl_tls.h"
+@@ -234,6 +238,36 @@ EGLint eglGetError(void) {
+     return cnx->platform.eglGetError();
+ }
+ 
++static const GLubyte* getMpvGLString(GLenum name) {
++    const auto getString = gEGLImpl.platform.glGetString;
++    const GLubyte* value = getString(name);
++    if (value && name == GL_VERSION) {
++        return reinterpret_cast<const GLubyte*>("OpenGL ES 2.0");
++    }
++    if (value && name == GL_SHADING_LANGUAGE_VERSION) {
++        return reinterpret_cast<const GLubyte*>("OpenGL ES GLSL ES 1.00");
++    }
++    return value;
++}
++
++static bool useLegacyMpvShaders(const void* caller) {
++    static const bool isA37 = base::GetProperty("ro.product.device", "") == "A37";
++    if (!isA37) return false;
++
++    Dl_info info = {};
++    if (!dladdr(caller, &info) || !info.dli_fname) return false;
++    const char* filename = strrchr(info.dli_fname, '/');
++    if (strcmp(filename ? filename + 1 : info.dli_fname, "libmpv.so") != 0) return false;
++
++    const auto getString = gEGLImpl.platform.glGetString;
++    const char* renderer = reinterpret_cast<const char*>(getString(GL_RENDERER));
++    if (!renderer || strcmp(renderer, "Mali-T860") != 0) return false;
++
++    const char* extensions = reinterpret_cast<const char*>(getString(GL_EXTENSIONS));
++    return findExtension(extensions, "GL_OES_EGL_image_external") &&
++            !findExtension(extensions, "GL_OES_EGL_image_external_essl3");
++}
++
+ __eglMustCastToProperFunctionPointerType eglGetProcAddress(const char* procname) {
+     // eglGetProcAddress() could be the very first function called
+     // in which case we must make sure we've initialized ourselves, this
+@@ -246,7 +280,14 @@ __eglMustCastToProperFunctionPointerType eglGetProcAddress(const char* procname)
+ 
+     clearError();
+     egl_connection_t* const cnx = &gEGLImpl;
+-    return cnx->platform.eglGetProcAddress(procname);
++    auto result = cnx->platform.eglGetProcAddress(procname);
++    // mpv chooses the GLSL dialect from GL_VERSION. On the A37 driver, external
++    // MediaCodec textures can only be sampled by GLSL ES 1.00 shaders.
++    if (result && strcmp(procname, "glGetString") == 0 &&
++        useLegacyMpvShaders(__builtin_return_address(0))) {
++        return reinterpret_cast<__eglMustCastToProperFunctionPointerType>(getMpvGLString);
++    }
++    return result;
+ }
+ 
+ EGLBoolean eglSwapBuffersWithDamageKHR(EGLDisplay dpy, EGLSurface draw, EGLint* rects,

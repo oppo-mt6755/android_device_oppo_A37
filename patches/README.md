@@ -1,49 +1,38 @@
-# LineageOS 17.1 platform patches
+# LineageOS 18.1 platform patches for OPPO A37
 
-Apply each patch from its corresponding source project using `git apply`.
-The patches were checked against these LineageOS 17.1 commits:
+Each subdirectory mirrors a Git project path in the Android source tree.
+[base-revisions.txt](base-revisions.txt) lists the LineageOS 18.1 revisions
+used to generate and verify the series. From the source root, apply the
+numbered patches to the corresponding clean projects.
 
-- `system/core`: `6d27634866be5b646a8cea1f9abeae902fd831e5`
-- `hardware/interfaces`: `02951860e9c95f19384fa07522925537d8c17a18`
-- `frameworks/av`: `c2725f53d8e9d6dfa5b853124d21249d2db106da`
-- `frameworks/base`: `2fd409fbf482fb0ec2bc9507dd9daa8b773fb40d`
-- `external/tinyalsa`: `b4b3a6d4dd962994e595ae6f8fcdcb5d77a3c6b0`
-- `external/tinycompress`: `848ec3ad67cc414294d18776a2b4d644be95fd64`
-- `system/bt`: `a15831c01596b53d57482812678bcc8276f3c401`
-- `system/connectivity/wificond`: `b680ee54032549388cf5d7b9a2d076241c2f6f10`
-- `vendor/lineage`: `e85694867b50377d7cfc82edd7417dde0b5ac386`
+```bash
+a37_patches="$PWD/device/oppo/A37/patches"
+while read -r project revision; do
+    if [ "$(git -C "$project" rev-parse HEAD)" != "$revision" ]; then
+        printf 'Check baseline for %s (verified at %s)\n' "$project" "$revision" >&2
+    fi
+    git -C "$project" apply --check "$a37_patches/$project/"*.patch || break
+    git -C "$project" apply "$a37_patches/$project/"*.patch || break
+done < "$a37_patches/base-revisions.txt"
+```
 
-- `system/sepolicy`: `b052c214f3ca11d2bbe09b6d34e0ce693fdc8d92`
+## Kernel and device responsibilities
 
-- `device/lineage/sepolicy`: `72049da6bc559ad5e57a2824b975fba5102258a0`
+- The kernel supplies `getrandom` for both ARM ABIs and fixes truncation on
+  sdcardfs. ADB uses the kernel's existing character-device gadget and the
+  adapter in `system/core`. Switching it to FunctionFS would require a
+  gadget backport plus USB mode and recovery regression testing.
+- The device tree initializes the MediaTek Bluetooth NVRAM record and
+  exports its address through Android's `ro.bt.bdaddr_path` interface.
+  The Bluetooth stack patches still handle the controller's legacy feature
+  pages and short H4 writes.
+- The charger uses the existing health HAL and minui. Its LED backlight must
+  follow userspace animation blanking and wake events.
+- The legacy camera, audio and graphics blobs require compatible userspace
+  ABI layouts and init/SELinux integration. Stagefright and the native window
+  patches handle codec output format and buffer ownership fences in userspace.
+- Settings and HIDL patches handle UI feature detection and avoid synchronous
+  waits for optional vendor services. The Soong patches address host build
+  tools and the bundled ARM64 linker.
 
-- `hardware/libhardware`: `8caddb38009ef6f4fd650795637891698e34bb3d`
-
-Changes:
-
-- system/core: character-device USB ADB;
-  restore charger LED backlight after panel resume.
-- frameworks/base: retain Mali/GED descriptors during zygote EGL preload.
-- frameworks/av: legacy MTK camera parameters/messages and board service init.
-- hardware/interfaces: HAL1 buffers, sensor 1.1, NMEA termination,
-  complete H4 character-device writes, optional audio debug callbacks and board service init.
-- system/sepolicy and device/lineage/sepolicy: register the in-process HAL1
-  service through the existing camera-service attribute without conflicting
-  exclusive registration rules.
-- hardware/libhardware: opt-in legacy audio device ABI for HAL 2.0.
-- vendor/lineage: board service-init/audio ABI options and China Unicom IMS APN.
-- external/tinyalsa: validate absent PCM handles before timestamp queries.
-- external/tinycompress: export only the legacy sound UAPI headers.
-- system/bt: limit feature queries for the older Bluetooth controller.
-- system/connectivity/wificond: convert local BSS age to boot-relative time.
-
-Compile validation passes. Android 10 starts its boot animation and SystemUI;
-full boot completion has passed. Hardware acceptance continues; see the device README for current limits. The earlier Android 8.1 patch set remains in the original
-LineageOS 15.1 device branch.
-
-Current follow-up patches:
-
-- frameworks/av/0002: select the system Binder bus for non-Treble OMX/PQ services.
-- hardware/interfaces/0002: use the validated factory NVRAM Bluetooth address when explicitly configured by the board.
-- hardware/interfaces/0003: translate audio port layouts at the legacy HAL boundary
-  on non-Treble builds, keeping framework-only flags out of the vendor ABI.
+The 17.1 branch retains the Android 10 patch series.

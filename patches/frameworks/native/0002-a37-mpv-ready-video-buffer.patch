@@ -1,0 +1,93 @@
+diff --git a/libs/gui/BufferQueueProducer.cpp b/libs/gui/BufferQueueProducer.cpp
+index a7cf39a..9bd3781 100644
+--- a/libs/gui/BufferQueueProducer.cpp
++++ b/libs/gui/BufferQueueProducer.cpp
+@@ -15,6 +15,7 @@
+  */
+ 
+ #include <inttypes.h>
++#include <cstring>
+ 
+ #define LOG_TAG "BufferQueueProducer"
+ #define ATRACE_TAG ATRACE_TAG_GRAPHICS
+@@ -28,6 +29,7 @@
+ 
+ #define EGL_EGLEXT_PROTOTYPES
+ 
++#include <android-base/properties.h>
+ #include <binder/IPCThreadState.h>
+ #include <gui/BufferItem.h>
+ #include <gui/BufferQueueCore.h>
+@@ -252,13 +254,35 @@ status_t BufferQueueProducer::setAsyncMode(bool async) {
+     return NO_ERROR;
+ }
+ 
+-int BufferQueueProducer::getFreeBufferLocked() const {
++int BufferQueueProducer::getFreeBufferLocked(bool preferReady) const {
+     if (mCore->mFreeBuffers.empty()) {
+         return BufferQueueCore::INVALID_BUFFER_SLOT;
+     }
+-    int slot = mCore->mFreeBuffers.front();
+-    mCore->mFreeBuffers.pop_front();
+-    return slot;
++
++    auto slot = mCore->mFreeBuffers.begin();
++    if (preferReady) {
++        for (; slot != mCore->mFreeBuffers.end(); ++slot) {
++            const auto& buffer = mSlots[*slot];
++            if (buffer.mEglFence == EGL_NO_SYNC_KHR && buffer.mFence != nullptr &&
++                (!buffer.mFence->isValid() ||
++                 buffer.mFence->getStatus() == Fence::Status::Signaled)) {
++                break;
++            }
++        }
++        if (slot == mCore->mFreeBuffers.end()) {
++            // A second buffer lets the media producer copy while the GPU still
++            // reads the first one. Bound the extra allocation under GPU load.
++            if (mCore->mFreeBuffers.size() == 1 && mCore->mAllowAllocation &&
++                !mCore->mIsAllocating && !mCore->mFreeSlots.empty()) {
++                return BufferQueueCore::INVALID_BUFFER_SLOT;
++            }
++            slot = mCore->mFreeBuffers.begin();
++        }
++    }
++
++    const int result = *slot;
++    mCore->mFreeBuffers.erase(slot);
++    return result;
+ }
+ 
+ int BufferQueueProducer::getFreeSlotLocked() const {
+@@ -327,7 +351,18 @@ status_t BufferQueueProducer::waitForFreeSlotThenRelock(FreeSlotCaller caller,
+             } else {
+                 if (caller == FreeSlotCaller::Dequeue) {
+                     // If we're calling this from dequeue, prefer free buffers
+-                    int slot = getFreeBufferLocked();
++                    // mpv's PRIVATE ImageReader receives CPU-written frames
++                    // on A37. Keep its producer from reusing a busy buffer
++                    // when another slot is ready to write.
++                    static const bool isA37 = base::GetProperty("ro.product.device", "") == "A37";
++                    constexpr char kMpvReaderPrefix[] = "ImageReader-16x16f22u256m5-";
++                    const bool preferReady =
++                            isA37 && !mCore->mSharedBufferMode &&
++                            mCore->mConnectedApi == NATIVE_WINDOW_API_MEDIA &&
++                            std::strncmp(mCore->mConsumerName.string(), kMpvReaderPrefix,
++                                         sizeof(kMpvReaderPrefix) - 1) == 0 &&
++                            base::GetBoolProperty("debug.media.a37_mpv_ready_buffer", true);
++                    int slot = getFreeBufferLocked(preferReady);
+                     if (slot != BufferQueueCore::INVALID_BUFFER_SLOT) {
+                         *found = slot;
+                     } else if (mCore->mAllowAllocation) {
+diff --git a/libs/gui/include/gui/BufferQueueProducer.h b/libs/gui/include/gui/BufferQueueProducer.h
+index a7f7d1d..3db139d 100644
+--- a/libs/gui/include/gui/BufferQueueProducer.h
++++ b/libs/gui/include/gui/BufferQueueProducer.h
+@@ -204,7 +204,7 @@ private:
+ 
+     // Returns the slot of the next free buffer if one is available or
+     // BufferQueueCore::INVALID_BUFFER_SLOT otherwise
+-    int getFreeBufferLocked() const;
++    int getFreeBufferLocked(bool preferReady = false) const;
+ 
+     // Returns the next free slot if one is available or
+     // BufferQueueCore::INVALID_BUFFER_SLOT otherwise

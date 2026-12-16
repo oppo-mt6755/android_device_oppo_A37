@@ -1,0 +1,81 @@
+diff --git a/healthd/Android.bp b/healthd/Android.bp
+index 14d46b3..795592c 100644
+--- a/healthd/Android.bp
++++ b/healthd/Android.bp
+@@ -123,8 +123,29 @@ sysprop_library {
+     api_packages: ["android.sysprop"],
+ }
+ 
++soong_config_module_type {
++    name: "healthd_draw_defaults",
++    module_type: "cc_defaults",
++    config_namespace: "a37",
++    value_variables: ["charger_backlight_path", "charger_backlight_level"],
++    properties: ["cflags"],
++}
++
++healthd_draw_defaults {
++    name: "healthd_draw_board_defaults",
++    soong_config_variables: {
++        charger_backlight_path: {
++            cflags: ["-DHEALTHD_BACKLIGHT_PATH=\"%s\""],
++        },
++        charger_backlight_level: {
++            cflags: ["-DHEALTHD_BACKLIGHT_LEVEL=%s"],
++        },
++    },
++}
++
+ cc_library_static {
+     name: "libhealthd_draw",
++    defaults: ["healthd_draw_board_defaults"],
+     export_include_dirs: ["."],
+     static_libs: [
+         "libcharger_sysprop",
+diff --git a/healthd/healthd_draw.cpp b/healthd/healthd_draw.cpp
+index 50eee19..6494b9b 100644
+--- a/healthd/healthd_draw.cpp
++++ b/healthd/healthd_draw.cpp
+@@ -15,6 +15,10 @@
+  */
+ 
+ #include <android-base/stringprintf.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <string.h>
++#include <unistd.h>
+ #include <batteryservice/BatteryService.h>
+ #include <cutils/klog.h>
+ 
+@@ -91,9 +95,31 @@ void HealthdDraw::redraw_screen(const animation* batt_anim, GRSurface* surf_unkn
+     gr_flip();
+ }
+ 
++#ifdef HEALTHD_BACKLIGHT_PATH
++static void set_backlight(bool on) {
++    const std::string value = std::to_string(on ? HEALTHD_BACKLIGHT_LEVEL : 0);
++    const int fd = open(HEALTHD_BACKLIGHT_PATH, O_WRONLY | O_CLOEXEC);
++    if (fd < 0) {
++        LOGE("Cannot open charger backlight: %s\n", strerror(errno));
++        return;
++    }
++    if (TEMP_FAILURE_RETRY(write(fd, value.data(), value.size())) !=
++            static_cast<ssize_t>(value.size())) {
++        LOGE("Cannot set charger backlight: %s\n", strerror(errno));
++    }
++    close(fd);
++}
++#endif
++
+ void HealthdDraw::blank_screen(bool blank) {
+     if (!graphics_available) return;
++#ifdef HEALTHD_BACKLIGHT_PATH
++    if (blank) set_backlight(false);
++#endif
+     gr_fb_blank(blank);
++#ifdef HEALTHD_BACKLIGHT_PATH
++    if (!blank) set_backlight(true);
++#endif
+ }
+ 
+ void HealthdDraw::clear_screen(void) {

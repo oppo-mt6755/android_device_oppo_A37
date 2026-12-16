@@ -1,0 +1,41 @@
+diff --git a/media/libstagefright/colorconversion/SoftwareRenderer.cpp b/media/libstagefright/colorconversion/SoftwareRenderer.cpp
+index 4711315..7f45a2c 100644
+--- a/media/libstagefright/colorconversion/SoftwareRenderer.cpp
++++ b/media/libstagefright/colorconversion/SoftwareRenderer.cpp
+@@ -19,6 +19,7 @@
+ 
+ #include "../include/SoftwareRenderer.h"
+ #include <cutils/properties.h> // for property_get
++#include <libyuv/planar_functions.h>
+ #include <media/stagefright/foundation/ADebug.h>
+ #include <media/stagefright/foundation/AMessage.h>
+ #include <media/stagefright/foundation/ColorUtils.h>
+@@ -308,22 +309,12 @@ std::list<FrameRenderTracker::Info> SoftwareRenderer::render(
+         uint8_t *dst_y, *dst_u, *dst_v;
+         initDstYUV(ycbcr, mCropTop, mCropLeft, &dst_y, &dst_u, &dst_v);
+ 
+-        for (int y = 0; y < mCropHeight; ++y) {
+-            memcpy(dst_y, src_y, mCropWidth);
+-
+-            src_y += mStride;
+-            dst_y += ycbcr.ystride;
+-        }
+-
+-        for (int y = 0; y < (mCropHeight + 1) / 2; ++y) {
+-            memcpy(dst_u, src_u, (mCropWidth + 1) / 2);
+-            memcpy(dst_v, src_v, (mCropWidth + 1) / 2);
+-
+-            src_u += mStride / 2;
+-            src_v += mStride / 2;
+-            dst_u += ycbcr.cstride;
+-            dst_v += ycbcr.cstride;
+-        }
++        // CopyPlane coalesces contiguous rows and handles padded strides.
++        const int chromaWidth = (mCropWidth + 1) / 2;
++        const int chromaHeight = (mCropHeight + 1) / 2;
++        libyuv::CopyPlane(src_y, mStride, dst_y, ycbcr.ystride, mCropWidth, mCropHeight);
++        libyuv::CopyPlane(src_u, mStride / 2, dst_u, ycbcr.cstride, chromaWidth, chromaHeight);
++        libyuv::CopyPlane(src_v, mStride / 2, dst_v, ycbcr.cstride, chromaWidth, chromaHeight);
+     } else if (mColorFormat == OMX_COLOR_FormatYUV420Planar16) {
+         const uint8_t *src_y = (const uint8_t *)data + mCropTop * mStride + mCropLeft * 2;
+         const uint8_t *src_u = (const uint8_t *)data + mStride * mHeight + mCropTop * mStride / 4;

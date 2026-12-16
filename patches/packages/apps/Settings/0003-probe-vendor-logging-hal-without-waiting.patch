@@ -1,0 +1,26 @@
+diff --git a/src/com/android/settings/development/EnableVerboseVendorLoggingPreferenceController.java b/src/com/android/settings/development/EnableVerboseVendorLoggingPreferenceController.java
+index e1db74d..f0b9522 100644
+--- a/src/com/android/settings/development/EnableVerboseVendorLoggingPreferenceController.java
++++ b/src/com/android/settings/development/EnableVerboseVendorLoggingPreferenceController.java
+@@ -136,9 +136,11 @@ public class EnableVerboseVendorLoggingPreferenceController
+     @VisibleForTesting
+     @Nullable IDumpstateDevice getDumpstateDeviceService() {
+         IDumpstateDevice service = null;
++        // This preference is optional and queried while opening Developer options.
++        // A missing vendor HAL must not delay the screen.
+         try {
+             service = android.hardware.dumpstate.V1_1.IDumpstateDevice
+-                    .getService(true /* retry */);
++                    .getService(false /* retry */);
+             mDumpstateHalVersion = DUMPSTATE_HAL_VERSION_1_1;
+         } catch (NoSuchElementException | RemoteException e) {
+         }
+@@ -146,7 +148,7 @@ public class EnableVerboseVendorLoggingPreferenceController
+         if (service == null) {
+             try {
+                 service = android.hardware.dumpstate.V1_0.IDumpstateDevice
+-                        .getService(true /* retry */);
++                        .getService(false /* retry */);
+                 mDumpstateHalVersion = DUMPSTATE_HAL_VERSION_1_0;
+             } catch (NoSuchElementException | RemoteException e) {
+             }

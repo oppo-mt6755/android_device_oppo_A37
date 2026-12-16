@@ -1,5 +1,5 @@
 diff --git a/scanning/scan_utils.cpp b/scanning/scan_utils.cpp
-index 65f8f8c..b669e33 100644
+index 4b65a56..cd2cbc9 100644
 --- a/scanning/scan_utils.cpp
 +++ b/scanning/scan_utils.cpp
 @@ -19,6 +19,7 @@
@@ -30,7 +30,7 @@ index 65f8f8c..b669e33 100644
      // attribute.
      if (!bss.GetAttributeValue(NL80211_BSS_TSF, last_seen_since_boot_microseconds)) {
 diff --git a/tests/scan_utils_unittest.cpp b/tests/scan_utils_unittest.cpp
-index f8ec523..2221fb6 100644
+index 051d7c0..fb64c89 100644
 --- a/tests/scan_utils_unittest.cpp
 +++ b/tests/scan_utils_unittest.cpp
 @@ -17,6 +17,7 @@
@@ -41,7 +41,7 @@ index f8ec523..2221fb6 100644
  
  #include <linux/netlink.h>
  
-@@ -389,6 +390,33 @@ TEST_F(ScanUtilsTest, CanPrioritizeLastSeenSinceBootNetlinkAttribute) {
+@@ -390,6 +391,33 @@ TEST_F(ScanUtilsTest, CanPrioritizeLastSeenSinceBootNetlinkAttribute) {
    EXPECT_EQ(kLastSeenTimestampNanoSeconds/1000, timestamp_microseconds);
  }
  

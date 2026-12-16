@@ -1,0 +1,173 @@
+diff --git a/media/ndk/Android.bp b/media/ndk/Android.bp
+index 43989bb..c6fec04 100644
+--- a/media/ndk/Android.bp
++++ b/media/ndk/Android.bp
+@@ -89,6 +89,9 @@ cc_library_shared {
+         "libandroid_runtime_lazy",
+         "libbase",
+         "libdatasource",
++        "libdl",
++        "libEGL",
++        "libGLESv2",
+         "libmedia",
+         "libmediadrm",
+         "libmedia_omx",
+diff --git a/media/ndk/NdkImage.cpp b/media/ndk/NdkImage.cpp
+index 1145b7b..dadfb69 100644
+--- a/media/ndk/NdkImage.cpp
++++ b/media/ndk/NdkImage.cpp
+@@ -14,8 +14,16 @@
+  * limitations under the License.
+  */
+ 
++#include <cstring>
++#include <dlfcn.h>
+ #include <inttypes.h>
+ 
++#define EGL_EGLEXT_PROTOTYPES
++#include <EGL/egl.h>
++#include <EGL/eglext.h>
++#include <GLES2/gl2.h>
++#include <android-base/properties.h>
++
+ //#define LOG_NDEBUG 0
+ #define LOG_TAG "NdkImage"
+ 
+@@ -31,6 +39,52 @@ using namespace android;
+ 
+ #define ALIGN(x, mask) ( ((x) + (mask) - 1) & ~((mask) - 1) )
+ 
++namespace {
++
++bool needsMpvReleaseFence(const void* caller) {
++    static const bool isA37 = base::GetProperty("ro.product.device", "") == "A37";
++    if (!isA37) return false;
++
++    Dl_info info = {};
++    if (!dladdr(caller, &info) || !info.dli_fname) return false;
++    const char* filename = std::strrchr(info.dli_fname, '/');
++    return std::strcmp(filename ? filename + 1 : info.dli_fname, "libmpv.so") == 0 &&
++            base::GetBoolProperty("debug.media.a37_mpv_release_fence", true);
++}
++
++int fenceForCurrentGpuContext() {
++    const EGLDisplay display = eglGetCurrentDisplay();
++    if (display == EGL_NO_DISPLAY || eglGetCurrentContext() == EGL_NO_CONTEXT) {
++        return -1;
++    }
++
++    const EGLSyncKHR sync = eglCreateSyncKHR(display, EGL_SYNC_NATIVE_FENCE_ANDROID, nullptr);
++    if (sync != EGL_NO_SYNC_KHR) {
++        glFlush();
++        const int fd = eglDupNativeFenceFDANDROID(display, sync);
++        eglDestroySyncKHR(display, sync);
++        if (fd >= 0) {
++            static const bool logged = [] {
++                ALOGI("Using an EGL release fence for A37 mpv video buffers");
++                return true;
++            }();
++            (void)logged;
++            return fd;
++        }
++    }
++
++    // If the driver cannot export a fence, wait before the producer reuses the buffer.
++    static const bool loggedFallback = [] {
++        ALOGW("EGL release fence unavailable for A37 mpv video buffers");
++        return true;
++    }();
++    (void)loggedFallback;
++    glFinish();
++    return -1;
++}
++
++}  // namespace
++
+ AImage::AImage(AImageReader* reader, int32_t format, uint64_t usage, BufferItem* buffer,
+         int64_t timestamp, int32_t width, int32_t height, int32_t numPlanes) :
+         mReader(reader), mFormat(format), mUsage(usage), mBuffer(buffer), mLockedBuffer(nullptr),
+@@ -53,12 +107,16 @@ AImage::isClosed() const {
+ }
+ 
+ void
+-AImage::close(int releaseFenceFd) {
++AImage::close(int releaseFenceFd, bool syncGpu) {
+     Mutex::Autolock _l(mLock);
+     if (mIsClosed) {
+         return;
+     }
+     if (!mReader->mIsClosed) {
++        if (syncGpu && mBuffer && mFormat == AIMAGE_FORMAT_PRIVATE &&
++                (mUsage & AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE)) {
++            releaseFenceFd = fenceForCurrentGpuContext();
++        }
+         mReader->releaseImageLocked(this, releaseFenceFd);
+     }
+     // Should have been set to nullptr in releaseImageLocked
+@@ -594,26 +652,28 @@ AImage::getHardwareBuffer(/*out*/AHardwareBuffer** buffer) const {
+     return AMEDIA_OK;
+ }
+ 
+-EXPORT
+-void AImage_delete(AImage* image) {
+-    ALOGV("%s", __FUNCTION__);
+-    AImage_deleteAsync(image, -1);
+-    return;
+-}
+-
+-EXPORT
+-void AImage_deleteAsync(AImage* image, int releaseFenceFd) {
+-    ALOGV("%s", __FUNCTION__);
++static void deleteImage(AImage* image, int releaseFenceFd, bool syncGpu) {
+     if (image != nullptr) {
+         image->lockReader();
+-        image->close(releaseFenceFd);
++        image->close(releaseFenceFd, syncGpu);
+         image->unlockReader();
+         if (!image->isClosed()) {
+             LOG_ALWAYS_FATAL("Image close failed!");
+         }
+         image->free();
+     }
+-    return;
++}
++
++EXPORT
++void AImage_delete(AImage* image) {
++    ALOGV("%s", __FUNCTION__);
++    deleteImage(image, -1, image && needsMpvReleaseFence(__builtin_return_address(0)));
++}
++
++EXPORT
++void AImage_deleteAsync(AImage* image, int releaseFenceFd) {
++    ALOGV("%s", __FUNCTION__);
++    deleteImage(image, releaseFenceFd, false);
+ }
+ 
+ EXPORT
+diff --git a/media/ndk/NdkImagePriv.h b/media/ndk/NdkImagePriv.h
+index 0e8cbcb..fb71dd2 100644
+--- a/media/ndk/NdkImagePriv.h
++++ b/media/ndk/NdkImagePriv.h
+@@ -37,7 +37,7 @@ struct AImage {
+ 
+     // free all resources while keeping object alive. Caller must obtain reader lock
+     void close() { close(-1); }
+-    void close(int releaseFenceFd);
++    void close(int releaseFenceFd, bool syncGpu = false);
+ 
+     // Remove from object memory. Must be called after close
+     void free();
+diff --git a/media/ndk/NdkImageReader.cpp b/media/ndk/NdkImageReader.cpp
+index c0ceb3d..7dc69e0 100644
+--- a/media/ndk/NdkImageReader.cpp
++++ b/media/ndk/NdkImageReader.cpp
+@@ -534,7 +534,7 @@ AImageReader::releaseImageLocked(AImage* image, int releaseFenceFd, bool clearCa
+     }
+ 
+     sp<Fence> unlockFence = unlockFenceFd > 0 ? new Fence(unlockFenceFd) : Fence::NO_FENCE;
+-    sp<Fence> releaseFence = releaseFenceFd > 0 ? new Fence(releaseFenceFd) : Fence::NO_FENCE;
++    sp<Fence> releaseFence = releaseFenceFd >= 0 ? new Fence(releaseFenceFd) : Fence::NO_FENCE;
+     sp<Fence> bufferFence = Fence::merge("AImageReader", unlockFence, releaseFence);
+     mBufferItemConsumer->releaseBuffer(*buffer, bufferFence);
+     returnBufferItemLocked(buffer);

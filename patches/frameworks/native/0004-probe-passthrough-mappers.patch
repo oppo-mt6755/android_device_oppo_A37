@@ -1,0 +1,30 @@
+diff --git a/libs/ui/Gralloc3.cpp b/libs/ui/Gralloc3.cpp
+index 4a8a4d0..cfdc1d9 100644
+--- a/libs/ui/Gralloc3.cpp
++++ b/libs/ui/Gralloc3.cpp
+@@ -85,7 +85,9 @@ void Gralloc3Mapper::preload() {
+ }
+ 
+ Gralloc3Mapper::Gralloc3Mapper() {
+-    mMapper = IMapper::getService();
++    // The mapper must run in-process, so probing for this version never needs
++    // to wait for a binderized service to start.
++    mMapper = IMapper::tryGetService();
+     if (mMapper == nullptr) {
+         ALOGW("mapper 3.x is not supported");
+         return;
+diff --git a/libs/ui/Gralloc4.cpp b/libs/ui/Gralloc4.cpp
+index b08241f..ff9e270 100644
+--- a/libs/ui/Gralloc4.cpp
++++ b/libs/ui/Gralloc4.cpp
+@@ -94,7 +94,9 @@ void Gralloc4Mapper::preload() {
+ }
+ 
+ Gralloc4Mapper::Gralloc4Mapper() {
+-    mMapper = IMapper::getService();
++    // The mapper must run in-process, so probing for this version never needs
++    // to wait for a binderized service to start.
++    mMapper = IMapper::tryGetService();
+     if (mMapper == nullptr) {
+         ALOGI("mapper 4.x is not supported");
+         return;

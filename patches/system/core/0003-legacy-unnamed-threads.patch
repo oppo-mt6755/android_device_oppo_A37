@@ -1,0 +1,13 @@
+diff --git a/libutils/Threads.cpp b/libutils/Threads.cpp
+index 540dcf4..d428d7b 100644
+--- a/libutils/Threads.cpp
++++ b/libutils/Threads.cpp
+@@ -677,7 +677,7 @@ status_t Thread::readyToRun()
+ 
+ status_t Thread::run(const char* name, int32_t priority, size_t stack)
+ {
+-    LOG_ALWAYS_FATAL_IF(name == nullptr, "thread name not provided to Thread::run");
++    if (name == nullptr) name = "android:unnamed";
+ 
+     Mutex::Autolock _l(mLock);
+ 

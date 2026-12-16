@@ -1,0 +1,52 @@
+diff --git a/services/core/jni/com_android_server_am_BatteryStatsService.cpp b/services/core/jni/com_android_server_am_BatteryStatsService.cpp
+index b08868e2..2a982b67 100644
+--- a/services/core/jni/com_android_server_am_BatteryStatsService.cpp
++++ b/services/core/jni/com_android_server_am_BatteryStatsService.cpp
+@@ -34,9 +34,11 @@
+ #include <android/hardware/power/1.0/IPower.h>
+ #include <android/hardware/power/1.1/IPower.h>
+ #include <android/hardware/power/stats/1.0/IPowerStats.h>
++#include <android/hidl/manager/1.0/IServiceManager.h>
+ #include <android/system/suspend/BnSuspendCallback.h>
+ #include <android/system/suspend/ISuspendControlService.h>
+ #include <android_runtime/AndroidRuntime.h>
++#include <hidl/ServiceManagement.h>
+ #include <jni.h>
+ 
+ #include <nativehelper/ScopedLocalRef.h>
+@@ -830,16 +832,33 @@ static jint getPowerHalSubsystemData(JNIEnv* env, jobject outBuf) {
+     return total_added;
+ }
+ 
++template <typename Hal>
++static sp<Hal> getPowerStatsService() {
++    using Transport = hidl::manager::V1_0::IServiceManager::Transport;
++    const auto manager = hardware::defaultServiceManager();
++    if (manager == nullptr) {
++        return nullptr;
++    }
++    // Wait for a declared HAL to register. An optional legacy HAL may be absent,
++    // so only check for an immediately available implementation in that case.
++    const auto transport = manager->getTransport(Hal::descriptor, "default")
++                                   .withDefault(Transport::EMPTY);
++    if (transport == Transport::HWBINDER) {
++        return Hal::getService();
++    }
++    return Hal::tryGetService();
++}
++
+ static void setUpPowerStatsLocked() {
+     // First see if power.stats HAL is available. Fall back to power HAL if
+     // power.stats HAL is unavailable.
+-    if (android::hardware::power::stats::V1_0::IPowerStats::getService() != nullptr) {
++    if (getPowerStatsService<hardware::power::stats::V1_0::IPowerStats>() != nullptr) {
+         ALOGI("Using power.stats HAL");
+         gGetLowPowerStatsImpl = getPowerStatsHalLowPowerData;
+         gGetPlatformLowPowerStatsImpl = getPowerStatsHalPlatformData;
+         gGetSubsystemLowPowerStatsImpl = getPowerStatsHalSubsystemData;
+         gGetRailEnergyPowerStatsImpl = getPowerStatsHalRailEnergyData;
+-    } else if (android::hardware::power::V1_0::IPower::getService() != nullptr) {
++    } else if (getPowerStatsService<IPowerV1_0>() != nullptr) {
+         ALOGI("Using power HAL");
+         gGetLowPowerStatsImpl = getPowerHalLowPowerData;
+         gGetPlatformLowPowerStatsImpl = getPowerHalPlatformData;
