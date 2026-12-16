@@ -21,6 +21,8 @@ on fs
     mount_all /fstab.mt6755
 
 on post-fs
+    restorecon_recursive /sys/devices/virtual/thermal
+
     # The stock hotplug driver leaves empty child cpusets on Oreo.
     write /proc/hps/enabled 0
     write /sys/devices/system/cpu/cpu0/online 1

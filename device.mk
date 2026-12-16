@@ -123,6 +123,12 @@ PRODUCT_PACKAGES += \
     android.hardware.health@2.1-impl \
     android.hardware.health@2.1-service
 
+# Thermal reporting
+PRODUCT_PACKAGES += \
+    thermal.mt6755 \
+    android.hardware.thermal@1.0-impl \
+    android.hardware.thermal@1.0-service
+
 # Ambient display gestures
 PRODUCT_PACKAGES += A37Doze
 PRODUCT_COPY_FILES += \
