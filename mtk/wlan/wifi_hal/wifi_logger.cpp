@@ -445,17 +445,15 @@ wifi_error wifi_get_ring_buffers_status(wifi_interface_handle iface,
 wifi_error wifi_get_logger_supported_feature_set(wifi_interface_handle iface,
         unsigned int *support)
 {
-    if (support) {
-	return wifi_get_supported_feature_set(iface, (feature_set*)support);
-/*	DebugCommand *cmd = new DebugCommand(iface, support, GET_FEATURE);
-        NULL_CHECK_RETURN(cmd, "memory allocation failure", WIFI_ERROR_OUT_OF_MEMORY);
-        wifi_error result = (wifi_error)cmd->start();
-        cmd->releaseRef();
-        return result;*/
-    } else {
-        ALOGE("Get support buffer NULL");
-        return  WIFI_ERROR_INVALID_ARGS;
+    if (support == nullptr) {
+        return WIFI_ERROR_INVALID_ARGS;
     }
+    feature_set features = 0;
+    wifi_error status = wifi_get_supported_feature_set(iface, &features);
+    if (status == WIFI_SUCCESS) {
+        *support = static_cast<unsigned int>(features);
+    }
+    return status;
 }
 
 wifi_error wifi_start_logging(wifi_interface_handle iface, u32 verbose_level,

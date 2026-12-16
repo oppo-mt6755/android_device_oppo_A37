@@ -1,3 +1,6 @@
 # device specific syscalls
 # extension of services/mediacodec/minijail/seccomp_policy/mediacodec-seccomp-arm.policy
 sysinfo: 1
+# The legacy display processor queries its own thread's scheduling priority.
+sched_getscheduler: arg0 == 0
+sched_getparam: arg0 == 0

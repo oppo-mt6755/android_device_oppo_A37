@@ -4,6 +4,7 @@
 /dev/mtk_disp                      u:object_r:graphics_device:s0
 /dev/mtk_cmdq                      u:object_r:graphics_device:s0
 /dev/m4u                           u:object_r:graphics_device:s0
+/sys/devices/system/cpu/cpufreq/interactive/boostpulse_max  u:object_r:sysfs_mtk_display_boost:s0
 /persistent                         u:object_r:mnt_vendor_file:s0
 /protect_f                          u:object_r:mnt_vendor_file:s0
 /protect_s                          u:object_r:mnt_vendor_file:s0

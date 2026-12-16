@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ambient_display">Ambient display</string>
+    <string name="ambient_display_summary">Briefly show the lock screen for new notifications</string>
+    <string name="hand_wave">Wave to check phone</string>
+    <string name="hand_wave_summary">Pass your hand over the proximity sensor while the screen is off</string>
+    <string name="pocket">Take out to check phone</string>
+    <string name="pocket_summary">Show the lock screen when you take your phone out of your pocket</string>
+    <string name="pick_up">Lift to check phone</string>
+    <string name="pick_up_summary">Show the lock screen when you pick up your phone</string>
+</resources>

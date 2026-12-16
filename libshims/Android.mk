@@ -11,7 +11,7 @@ include $(BUILD_SHARED_LIBRARY)
 # Miscellaneous legacy C imports, following the Hermes libshims layout.
 include $(CLEAR_VARS)
 LOCAL_MODULE := mtkc
-LOCAL_SRC_FILES := misc/libc.cpp
+LOCAL_SRC_FILES := misc/libc.cpp misc/strdup8to16.c
 LOCAL_SHARED_LIBRARIES := libc
 LOCAL_PROPRIETARY_MODULE := true
 include $(BUILD_SHARED_LIBRARY)
@@ -39,11 +39,20 @@ LOCAL_MULTILIB := both
 LOCAL_PROPRIETARY_MODULE := true
 include $(BUILD_SHARED_LIBRARY)
 
-# Camera imports forward to the current platform graphics implementation.
+# Keep the stock Mali driver's Region objects in the legacy Vector layout.
+include $(CLEAR_VARS)
+LOCAL_MODULE := libshim_region
+LOCAL_SRC_FILES := ui/region.cpp
+LOCAL_SHARED_LIBRARIES := libui libutils
+LOCAL_MULTILIB := both
+LOCAL_PROPRIETARY_MODULE := true
+include $(BUILD_SHARED_LIBRARY)
+
+# Legacy multimedia imports forward to the current platform graphics implementation.
 include $(CLEAR_VARS)
 LOCAL_MODULE := mtkui
 LOCAL_SRC_FILES := ui/libui.cpp ui/atomic.c
-LOCAL_SHARED_LIBRARIES := libui libgui libsensor mtklog
+LOCAL_SHARED_LIBRARIES := libui libgui libsensor libbinder mtklog
 LOCAL_HEADER_LIBRARIES := libcutils_headers
 LOCAL_MULTILIB := 32
 LOCAL_PROPRIETARY_MODULE := true

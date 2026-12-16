@@ -419,7 +419,7 @@
 
     const/4 v3, 0x0
 
-    invoke-static {v1, v2, v0, v3, p1}, Ljava/lang/System;->arraycopy([BI[BII)V
+    invoke-static {v1, v2, v0, v3, p1}, Ljava/lang/System;->arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V
 
     .line 254
     iget v1, p0, Lcom/mediatek/ims/ImsAdapter$VaEvent;->read_offset:I
@@ -545,7 +545,7 @@
 
     const/4 v3, 0x0
 
-    invoke-static {p1, v3, v1, v2, v0}, Ljava/lang/System;->arraycopy([BI[BII)V
+    invoke-static {p1, v3, v1, v2, v0}, Ljava/lang/System;->arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V
 
     .line 183
     iget v1, p0, Lcom/mediatek/ims/ImsAdapter$VaEvent;->data_len:I
@@ -775,7 +775,7 @@
 
     const/4 v5, 0x0
 
-    invoke-static {v2, v5, v3, v4, p2}, Ljava/lang/System;->arraycopy([BI[BII)V
+    invoke-static {v2, v5, v3, v4, p2}, Ljava/lang/System;->arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V
 
     .line 159
     iget v3, p0, Lcom/mediatek/ims/ImsAdapter$VaEvent;->data_len:I
@@ -813,7 +813,7 @@
 
     const/4 v6, 0x0
 
-    invoke-static {v2, v6, v3, v4, v5}, Ljava/lang/System;->arraycopy([BI[BII)V
+    invoke-static {v2, v6, v3, v4, v5}, Ljava/lang/System;->arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V
 
     .line 163
     iget v3, p0, Lcom/mediatek/ims/ImsAdapter$VaEvent;->data_len:I

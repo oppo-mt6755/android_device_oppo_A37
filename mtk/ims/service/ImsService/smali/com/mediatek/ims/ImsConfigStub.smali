@@ -211,7 +211,7 @@
 
     const/4 v6, 0x0
 
-    invoke-static {v2, v5, v1, v6, v4}, Ljava/lang/System;->arraycopy([BI[BII)V
+    invoke-static {v2, v5, v1, v6, v4}, Ljava/lang/System;->arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V
 
     .line 337
     array-length v4, v1

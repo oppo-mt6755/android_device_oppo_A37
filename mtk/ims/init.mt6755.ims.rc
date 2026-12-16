@@ -3,6 +3,9 @@ on property:sys.boot_completed=1
     start volte_stack
     start volte_ua
     start volte_imcb
+
+# The legacy video calling stack is only used on builds that advertise ViLTE.
+on property:sys.boot_completed=1 && property:ro.mtk_vilte_support=1
     start vtservice
 
 service volte_stack /vendor/bin/volte_stack

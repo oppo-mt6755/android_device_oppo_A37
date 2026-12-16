@@ -2,8 +2,8 @@
 #include <new>
 #include <ui/GraphicBuffer.h>
 
-// Keep the vendor camera allocation fix in sync with the platform object.
-static_assert(sizeof(android::GraphicBuffer) == 160, "Update the camera allocation fix");
+// The patched 32-bit vendor camera and encoder blobs allocate 160 bytes.
+static_assert(sizeof(android::GraphicBuffer) <= 160, "Update the vendor GraphicBuffer allocations");
 
 extern "C" void legacy_graphic_buffer(android::GraphicBuffer*, uint32_t,
         uint32_t, int, uint32_t) __asm__("_ZN7android13GraphicBufferC1Ejjij");
@@ -24,6 +24,8 @@ extern "C" void legacy_graphic_buffer_handle(android::GraphicBuffer* self,
 // Hermes libshim_mmsdk compatibility for the effect HAL's queue imports.
 #include <gui/BufferQueue.h>
 #include <gui/BufferItemConsumer.h>
+#include <gui/SurfaceComposerClient.h>
+#include <binder/IInterface.h>
 
 extern "C" void legacy_buffer_queue(
         android::sp<android::IGraphicBufferProducer>*,
@@ -33,6 +35,22 @@ extern "C" void legacy_buffer_queue(
         android::sp<android::IGraphicBufferProducer>* producer,
         android::sp<android::IGraphicBufferConsumer>* consumer, const void*) {
     android::BufferQueue::createBufferQueue(producer, consumer, false);
+}
+
+android::sp<android::IBinder> legacy_get_built_in_display(int32_t)
+        __asm__("_ZN7android21SurfaceComposerClient17getBuiltInDisplayEi");
+android::sp<android::IBinder> legacy_get_built_in_display(int32_t id) {
+    // A37 exposes a single built-in display.
+    return id == 0 ? android::SurfaceComposerClient::getInternalDisplayToken() : nullptr;
+}
+
+android::sp<android::IInterface> legacy_dump_tunnel(
+        const android::sp<android::IBinder>&)
+        __asm__("_ZN7android11IDumpTunnel11asInterfaceERKNS_2spINS_7IBinderEEE");
+android::sp<android::IInterface> legacy_dump_tunnel(
+        const android::sp<android::IBinder>&) {
+    // The stock GuiExt diagnostic Binder endpoint is absent on this ROM.
+    return nullptr;
 }
 
 extern "C" void legacy_buffer_from_window(android::GraphicBuffer*,

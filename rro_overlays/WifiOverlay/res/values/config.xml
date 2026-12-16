@@ -1,0 +1,6 @@
+<resources>
+    <!-- The MT6750 WLAN driver does not support SAE authentication. -->
+    <bool name="config_wifiSaeUpgradeEnabled">false</bool>
+    <!-- The MT6750 WLAN driver cannot change the MAC address in AP mode. -->
+    <bool name="config_wifi_ap_mac_randomization_supported">false</bool>
+</resources>

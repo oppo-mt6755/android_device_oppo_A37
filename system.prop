@@ -15,7 +15,10 @@ audio.perfservice.bypass=1
 
 # The controller rejects extended feature page 2 despite advertising it.
 ro.bluetooth.max_feature_page=1
-ro.vendor.bluetooth.nvram_path=/data/nvram/APCFG/APRDEB/BT_Addr
+ro.bt.bdaddr_path=/nvdata/bt_address
+
+# Run the first unblank through the charger backlight handler.
+ro.charger.disable_init_blank=true
 
 # Android 8 MediaTek modem / RIL stack.
 rild.libpath=mtk-ril.so
@@ -52,6 +55,14 @@ debug.stagefright.ccodec=0
 # Per-frame legacy camera traces can stall the preview pipeline.
 log.tag.mHalFDVT=W
 log.tag.MDP=W
+
+# Suppress high-volume diagnostics from the legacy modem and video stack.
+log.tag.AT=W
+log.tag.RILC=W
+log.tag.RILMUXD=W
+log.tag.MtkOmxCore=W
+log.tag.MtkOmxVdecEx=W
+ro.logd.kernel=false
 
 # The pre-FunctionFS gadget uses the synchronous USB transport.
 ro.adb.nonblocking_ffs=false

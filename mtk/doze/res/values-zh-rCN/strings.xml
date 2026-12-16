@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ambient_display">环境显示</string>
+    <string name="ambient_display_summary">收到新通知时短暂显示锁屏</string>
+    <string name="hand_wave">挥手查看手机</string>
+    <string name="hand_wave_summary">熄屏时从距离传感器上方挥过</string>
+    <string name="pocket">出袋查看手机</string>
+    <string name="pocket_summary">从口袋取出手机时短暂显示锁屏</string>
+    <string name="pick_up">拿起查看手机</string>
+    <string name="pick_up_summary">拿起手机时短暂显示锁屏</string>
+</resources>

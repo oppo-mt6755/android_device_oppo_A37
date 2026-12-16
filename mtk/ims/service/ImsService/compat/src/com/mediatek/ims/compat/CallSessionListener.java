@@ -11,7 +11,7 @@ import android.os.RemoteException;
 import com.android.ims.internal.IImsCallSession;
 import com.android.ims.internal.IImsCallSessionListener;
 
-/** Bridges legacy MTK call callbacks to the Android 10 session listener. */
+/** Bridges legacy MTK call callbacks to the framework session listener. */
 public final class CallSessionListener extends IImsCallSessionListener.Stub {
     private final android.telephony.ims.aidl.IImsCallSessionListener target;
 
@@ -166,5 +166,14 @@ public final class CallSessionListener extends IImsCallSessionListener.Stub {
 
     @Override public void callQualityChanged(CallQuality callQuality) throws RemoteException {
         target.callQualityChanged(callQuality);
+    }
+
+    @Override public void callSessionTransferred() throws RemoteException {
+        target.callSessionTransferred();
+    }
+
+    @Override public void callSessionTransferFailed(ImsReasonInfo reasonInfo)
+            throws RemoteException {
+        target.callSessionTransferFailed(reasonInfo);
     }
 }

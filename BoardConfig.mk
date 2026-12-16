@@ -69,12 +69,18 @@ BOARD_USES_FULL_RECOVERY_IMAGE := true
 BOARD_KERNEL_IMAGE_NAME := Image.gz-dtb
 BOARD_KERNEL_BASE := 0x40000000
 BOARD_KERNEL_PAGESIZE := 2048
-BOARD_KERNEL_CMDLINE := bootopt=64S3,32N2,64N2 androidboot.selinux=permissive
+BOARD_BOOT_HEADER_VERSION := 0
+BOARD_KERNEL_CMDLINE := bootopt=64S3,32N2,64N2 androidboot.hardware=mt6755 androidboot.selinux=permissive
 BOARD_MKBOOTIMG_ARGS := --board A37 --kernel_offset 0x00080000 --ramdisk_offset 0x05000000 --second_offset 0x00f00000 --tags_offset 0x04000000
 TARGET_KERNEL_ARCH := arm64
 TARGET_KERNEL_CROSS_COMPILE_PREFIX := aarch64-linux-android-
 TARGET_KERNEL_SOURCE := kernel/oppo/mt6750
 TARGET_KERNEL_CONFIG := oppo6750_15127_debug_defconfig
+
+# Optionally use generated outputs from an identical MediaTek board configuration.
+ifneq ($(A37_DRVGEN_PREBUILT_PATH),)
+TARGET_KERNEL_ADDITIONAL_FLAGS += DRVGEN_PREBUILT_PATH=$(A37_DRVGEN_PREBUILT_PATH)
+endif
 
 # Partitions
 BOARD_BOOTIMAGE_PARTITION_SIZE := 16777216
@@ -112,14 +118,13 @@ BOARD_SEPOLICY_DIRS += device/oppo/A37/sepolicy/boot device/oppo/A37/sepolicy/au
 # This kernel exposes the legacy f_adb character device.
 TARGET_USES_LEGACY_ADB_INTERFACE := true
 TARGET_COPY_OUT_VENDOR := system/vendor
+DEVICE_MANIFEST_FILE := $(DEVICE_PATH)/manifest.xml
 TARGET_USES_HWC2 := true
 KERNEL_TOOLCHAIN := $(abspath prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/bin)
 
 # The legacy HAL reads calibration files owned by the system group.
 TARGET_USES_CUSTOM_AUDIO_SERVICE_RC := true
 TARGET_USES_LEGACY_AUDIO_HAL := true
-
-BOARD_HAL_STATIC_LIBRARIES += libhealthd.mt6755
 
 TARGET_USES_CUSTOM_SENSORS_SERVICE_RC := true
 TARGET_USES_CUSTOM_BLUETOOTH_SERVICE_RC := true
@@ -151,5 +156,11 @@ BOARD_PROPERTY_OVERRIDES_SPLIT_ENABLED := false
 BOARD_ROOT_EXTRA_FOLDERS += nvdata persistent protect_f protect_s
 
 TARGET_USES_CUSTOM_HAL_SERVICE_RC := true
+
+SOONG_CONFIG_NAMESPACES += a37
+SOONG_CONFIG_a37 += legacy_audio_hal charger_backlight_path charger_backlight_level
+SOONG_CONFIG_a37_legacy_audio_hal := true
+SOONG_CONFIG_a37_charger_backlight_path := $(BACKLIGHT_PATH)
+SOONG_CONFIG_a37_charger_backlight_level := $(HEALTHD_BACKLIGHT_LEVEL)
 
 

@@ -20,7 +20,7 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += \
     android.hardware.audio.effect@2.0-impl \
     android.hardware.audio@2.0-impl \
-    android.hardware.audio@2.0-service \
+    android.hardware.audio.service \
     android.hardware.soundtrigger@2.0-impl
 
 # Bluetooth
@@ -31,6 +31,7 @@ PRODUCT_COPY_FILES += \
 
 # Bluetooth HIDL
 PRODUCT_PACKAGES += \
+    mt6755_bt_address \
     android.hardware.bluetooth@1.0-impl \
     android.hardware.bluetooth@1.0-service
 
@@ -48,6 +49,7 @@ PRODUCT_PACKAGES += \
     libshim_perf \
     mtkui
 PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.camera.flash-autofocus.xml:system/etc/permissions/android.hardware.camera.flash-autofocus.xml \
     $(DEVICE_PATH)/configs/media_profiles.xml:system/vendor/etc/media_profiles_V1_0.xml \
     $(DEVICE_PATH)/rootdir/mediaserver.rc:system/etc/init/mediaserver.rc \
     $(DEVICE_PATH)/rootdir/pq.rc:system/vendor/etc/init/pq.rc
@@ -61,6 +63,8 @@ PRODUCT_PACKAGES += \
     charger_res_images
 
 # Codecs
+PRODUCT_PROPERTY_OVERRIDES += \
+    ro.media.stagefright.mtk_avc_linear_output=true
 PRODUCT_COPY_FILES += \
     $(DEVICE_PATH)/configs/media_codecs.xml:system/vendor/etc/media_codecs.xml \
     $(DEVICE_PATH)/seccomp/mediacodec.policy:system/vendor/etc/seccomp_policy/mediacodec.policy \
@@ -104,6 +108,8 @@ PRODUCT_PACKAGES += \
     libion \
     libutilscallstack
 
+PRODUCT_PROPERTY_OVERRIDES += debug.vendor.hwc.mtk_overlay=true
+
 # Graphics HIDL
 PRODUCT_PACKAGES += \
     android.hardware.graphics.allocator@2.0-impl \
@@ -114,11 +120,18 @@ PRODUCT_PACKAGES += \
 
 # Health HIDL
 PRODUCT_PACKAGES += \
-    android.hardware.health@1.0-impl
+    android.hardware.health@2.1-impl \
+    android.hardware.health@2.1-service
+
+# Ambient display gestures
+PRODUCT_PACKAGES += A37Doze
+PRODUCT_COPY_FILES += \
+    $(DEVICE_PATH)/mtk/doze/privapp-permissions-a37-doze.xml:system/etc/permissions/privapp-permissions-a37-doze.xml
 
 # IMS
 PRODUCT_PACKAGES += \
     ImsService \
+    MtkImsCompat \
     libmtk_ims_bionic \
     libmtk_ims_ifc \
     libmtk_ims_sockets \
@@ -143,10 +156,6 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += \
     android.hardware.light@2.0-impl \
     android.hardware.light@2.0-service
-
-# Manifest
-PRODUCT_COPY_FILES += \
-    $(DEVICE_PATH)/manifest.xml:system/vendor/manifest.xml
 
 # Memtrack HIDL
 PRODUCT_PACKAGES += \
@@ -201,6 +210,7 @@ PRODUCT_PACKAGES += \
 # Shims
 PRODUCT_PACKAGES += \
     libshim_atomic \
+    libshim_region \
     libshim_binder \
     mtkc \
     mtklog
@@ -230,9 +240,11 @@ PRODUCT_PACKAGES += \
 
 # Wi-Fi
 PRODUCT_PACKAGES += \
+    A37WifiOverlay \
     hostapd \
     lib_driver_cmd_mt66xx \
     libwpa_client \
+    mt6755TetheringOverlay \
     wpa_supplicant
 PRODUCT_COPY_FILES += \
     $(DEVICE_PATH)/configs/wifi/p2p_supplicant_overlay.conf:system/vendor/etc/wifi/p2p_supplicant_overlay.conf \
@@ -242,6 +254,7 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.wifi.direct.xml:system/etc/permissions/android.hardware.wifi.direct.xml \
     frameworks/native/data/etc/android.hardware.wifi.xml:system/etc/permissions/android.hardware.wifi.xml
 PRODUCT_PROPERTY_OVERRIDES += \
+    ro.vendor.wifi.sap.interface=ap0 \
     ro.boot.wificountrycode=00
 
 # Wi-Fi HIDL

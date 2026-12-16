@@ -62,9 +62,13 @@
 #include "stk_alpha.h"
 #include <hidl/HidlTransportSupport.h>
 #include <utils/SystemClock.h>
+#include <algorithm>
+#include <arpa/inet.h>
+#include <charconv>
 #include <inttypes.h>
 #include <atomic>
 #include <cutils/properties.h>
+#include <sstream>
 
 #define INVALID_HEX_CHAR 16
 
@@ -130,6 +134,38 @@ void convertRilLceDataInfoToHal(void *response, size_t responseLen, LceDataInfo&
 
 void convertRilSignalStrengthToHal(void *response, size_t responseLen,
         SignalStrength& signalStrength);
+
+static std::string normalizePcscfAddresses(const char* addresses) {
+    std::istringstream input(addresses == nullptr ? "" : addresses);
+    std::string result;
+    for (std::string address; input >> address;) {
+        // Legacy MTK RIL can report IPv6 as 16 dot-separated decimal bytes.
+        if (std::count(address.begin(), address.end(), '.') == 15) {
+            in6_addr binary{};
+            const char* begin = address.data();
+            const char* end = begin + address.size();
+            bool valid = true;
+            for (uint8_t& byte : binary.s6_addr) {
+                unsigned value = 0;
+                const auto parsed = std::from_chars(begin, end, value);
+                if (parsed.ec != std::errc{} || value > 255 ||
+                    (parsed.ptr != end && *parsed.ptr != '.')) {
+                    valid = false;
+                    break;
+                }
+                byte = value;
+                begin = parsed.ptr == end ? end : parsed.ptr + 1;
+            }
+            char normalized[INET6_ADDRSTRLEN];
+            if (valid && inet_ntop(AF_INET6, &binary, normalized, sizeof(normalized))) {
+                address = normalized;
+            }
+        }
+        if (!result.empty()) result += ' ';
+        result += address;
+    }
+    return result;
+}
 
 void convertRilDataCallToHal(RIL_Data_Call_Response_v11 *dcResponse,
         SetupDataCallResult& dcResult);
@@ -4616,9 +4652,14 @@ int radio::getBasebandVersionResponse(int slotId,
     if (radioService[slotId]->mRadioResponse != NULL) {
         RadioResponseInfo responseInfo = {};
         populateResponseInfo(responseInfo, serial, responseType, e);
+        const auto versionWithDate = convertCharPtrToHidlString((char *) response);
+        std::string version(versionWithDate.c_str());
+        // Android stores both SIM slots in one property. The modem appends the
+        // same build date to each version, overflowing that property's limit.
+        version = version.substr(0, version.find(", "));
         Return<void> retStatus
                 = radioService[slotId]->mRadioResponse->getBasebandVersionResponse(responseInfo,
-                convertCharPtrToHidlString((char *) response));
+                version);
         radioService[slotId]->checkReturnStatus(retStatus);
     } else {
         RLOGE("getBasebandVersionResponse: radioService[%d]->mRadioResponse == NULL", slotId);
@@ -7036,7 +7077,7 @@ void convertRilDataCallToHal(RIL_Data_Call_Response_v11 *dcResponse,
     dcResult.addresses = convertCharPtrToHidlString(dcResponse->addresses);
     dcResult.dnses = convertCharPtrToHidlString(dcResponse->dnses);
     dcResult.gateways = convertCharPtrToHidlString(dcResponse->gateways);
-    dcResult.pcscf = convertCharPtrToHidlString(dcResponse->pcscf);
+    dcResult.pcscf = normalizePcscfAddresses(dcResponse->pcscf);
     dcResult.mtu = dcResponse->mtu;
 }
 

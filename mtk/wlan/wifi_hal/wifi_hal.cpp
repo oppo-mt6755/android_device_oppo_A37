@@ -720,12 +720,8 @@ static int wifi_get_multicast_id(wifi_handle handle, const char *name, const cha
 
 static bool is_wifi_interface(const char *name)
 {
-    if (strncmp(name, "wlan", 4) != 0 && strncmp(name, "p2p", 3) != 0) {
-        /* not a wifi interface; ignore it */
-        return false;
-    } else {
-        return true;
-    }
+    return strncmp(name, "wlan", 4) == 0 || strncmp(name, "p2p", 3) == 0 ||
+           strcmp(name, "ap0") == 0;
 }
 
 static int get_interface(const char *name, interface_info *info)

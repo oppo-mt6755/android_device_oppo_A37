@@ -1,2 +1,0 @@
-add_lunch_combo lineage_A37-eng
-add_lunch_combo lineage_A37-userdebug

@@ -1,0 +1,8 @@
+<resources>
+    <!-- The legacy MT6755 connectivity driver exposes a dedicated Soft AP interface. -->
+    <string-array translatable="false" name="config_tether_wifi_regexs">
+        <item>"wlan\\d"</item>
+        <item>"softap\\d"</item>
+        <item>"ap0"</item>
+    </string-array>
+</resources>

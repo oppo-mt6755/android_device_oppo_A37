@@ -1,0 +1,8 @@
+cc_binary {
+    name: "mt6755_bt_address",
+    vendor: true,
+    compile_multilib: "64",
+    srcs: ["mt6755_bt_address.cpp"],
+    shared_libs: ["libbase", "libdl", "liblog"],
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+}

@@ -25,10 +25,12 @@ Query constants 10/11/12/15 are defined in MediaTek's published header:
 https://github.com/archermind/MTK_X20_BASE_AOSP/blob/master/vendor/amt/libs/mt6797_64/libgralloc_extra/include/ui/gralloc_extra.h
 They are validated against the live target buffer metadata before copying.
 
-The driver-provided input release fence is returned as the HWC1 retire fence
-and duplicated for the client target release fence. HWC2On1Adapter delays this
-by one frame to implement HWC2 present semantics. GPU acquire fences are waited
-before submission. No fake signaled fence substitutes for buffer ownership.
+The composer returns the driver-provided release fence for each hardware
+layer. It uses the client target's release fence as the HWC1 retire fence.
+For frames composed entirely by OVL, it duplicates the first input's release
+fence for retirement. HWC2On1Adapter delays the retire fence by one frame for
+HWC2 present semantics. The composer waits for acquire fences before submitting
+the buffers to the display.
 Vsync uses the MTK display IRQ timestamp ioctl, with paced software fallback;
 the kernel wait is bounded to handle panel shutdown. SurfaceFlinger sync
 framework support is enabled.
@@ -43,7 +45,12 @@ SET_INPUT_BUFFER ioctl calls BUG(); only the current FRAME_CONFIG API is used.
 Measured copy time was 37–40 ms per frame with libc memcpy, 19–21 ms with NEON,
 and no copy is needed for the direct path (0.4–0.6 ms submission). Settings scroll
 frame median improved from 109 ms to 16 ms in short controlled runs. The user
-confirmed correct colors and visibly smoother scrolling. This is not a claim
-of constant 60 FPS or optimal power consumption. Layers are still GPU composed;
-secure/multilayer overlay composition has not been implemented. Stride, format,
-fence and fallback framebuffer allocation checks are retained.
+confirmed correct colors and visibly smoother scrolling.
+
+MTK OVL can compose up to four compatible inputs. If some layers require GPU
+composition, the client target occupies one input and covers a contiguous range
+in Z order. The composer returns a release fence for each hardware input.
+Color transforms such as LiveDisplay night temperature, protected buffers and
+layers requiring scaling or rotation use client composition. A failed overlay
+submission requests a new frame with all layers composed by the GPU.
+Set `debug.vendor.hwc.mtk_overlay=false` to disable layer promotion.

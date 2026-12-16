@@ -73,19 +73,15 @@
     invoke-static {v1}, Lcom/mediatek/ims/internal/DataDispatcher;->-wrap9(Ljava/lang/String;)V
 
     .line 775
-    const-string/jumbo v1, "connected"
+    # Android 11 leaves the legacy reason empty even for connected IMS networks.
+    if-eqz v0, :cond_46
 
-    invoke-virtual {v0}, Landroid/net/NetworkInfo;->getReason()Ljava/lang/String;
-
-    move-result-object v2
-
-    invoke-virtual {v1, v2}, Ljava/lang/String;->equalsIgnoreCase(Ljava/lang/String;)Z
+    invoke-virtual {v0}, Landroid/net/NetworkInfo;->isConnected()Z
 
     move-result v1
 
     if-eqz v1, :cond_46
 
-    .line 776
     iget-object v1, p0, Lcom/mediatek/ims/internal/DataDispatcher$4;->this$0:Lcom/mediatek/ims/internal/DataDispatcher;
 
     invoke-static {v1}, Lcom/mediatek/ims/internal/DataDispatcher;->-get1(Lcom/mediatek/ims/internal/DataDispatcher;)Landroid/os/Handler;
